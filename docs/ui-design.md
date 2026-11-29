@@ -269,6 +269,7 @@
 - 词典页：一张卡放开关键 + 词典服务下拉 + 说明 + 「测试词典」；另一张卡把六个展示项做成开关网格，当前服务不提供的项置灰并列出缺哪几项。
 - 服务页：三个分组（免费通道 / 机器翻译 / AI 服务）。免费与机器翻译是 `.card.list` 行列表，AI 服务是 3 列卡片网格；行与卡片右上角只放状态点，不放说明文字。
 - 服务详情：`.back` + 名称与状态 → 左侧凭证卡（字段 + 「测试连接」+ 结果条）→ 右侧「怎么拿密钥」步骤、额度与申请入口。AI 服务的左侧凭证卡字段依次是「显示名称 | 模型」→ Base URL（整行）→ API Key（整行）→「温度 | 思考强度」（`.grid-2`，思考强度是 `.select` 满宽，四档：跟随模型默认 / 低 / 中 / 高），下方 `.hint` 说明越高越慢越贵、只对支持该参数的模型有效。
+- 「其它」顶部是「备份与迁移」卡片：`.hint` 说明文件含密钥、导入覆盖设置且域名授权需重新授权，下方「导出设置」「导入设置」两枚次级 `.btn`；导入走隐藏 file input，选完文件先 `window.confirm`。
 - 危险操作（清空 / 恢复默认）只放在「其它」，用 `.btn.danger`，且保留 `window.confirm`。
 
 ### 7.5 页内状态条（pill）
@@ -308,7 +309,7 @@ Shadow DOM 的限制：页面里的 `:root` 变量不会自动带进来，所以
 | 设置条、输入卡、结果卡结构 | `src/app/TranslatePanel.tsx`、`src/app/LangBar.tsx` |
 | 引擎多选控件 | `src/app/EnginePicker.tsx` |
 | 分区标题图标 | `src/app/SectionTitle.tsx` |
-| 设置页顶栏、分类、通用/翻译/其它分区 | `src/options/App.tsx` |
+| 设置页顶栏、分类、通用/翻译/其它分区（含备份与迁移） | `src/options/App.tsx` |
 | 引擎槽位与就绪状态 | `src/options/EnginesSection.tsx` |
 | 服务列表、服务详情、连接测试 | `src/options/ServicesSection.tsx`、`src/options/test.ts` |
 | 生词本页面与复习台 | `src/learning/App.tsx`、`src/learning/CardList.tsx`、`src/learning/ReviewSession.tsx`、`src/learning/learning.css` |

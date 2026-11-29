@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, defaultServices, normalizeSettings, primaryTranslateEngine } from '../src/storage/settings'
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_FILE_VERSION,
+  defaultServices,
+  exportSettingsFile,
+  normalizeSettings,
+  parseSettingsFile,
+  primaryTranslateEngine,
+} from '../src/storage/settings'
 
 describe('normalizeSettings', () => {
   it('空数据返回默认值', () => {
@@ -84,5 +92,61 @@ describe('normalizeSettings', () => {
     first.baidu.appId = 'changed'
     expect(DEFAULT_SETTINGS.services.baidu.appId).toBe('')
     expect(defaultServices().baidu.appId).toBe('')
+  })
+})
+
+describe('settings 文件导入导出', () => {
+  it('导出文件带版本、导出时间与完整设置', () => {
+    const settings = normalizeSettings({
+      services: { baidu: { appId: 'app', secret: 'sk' } },
+      aiProviders: [{ baseUrl: 'https://ai.example', apiKey: 'key', model: 'm' }],
+    })
+    const raw = JSON.parse(exportSettingsFile(settings, 1700000000000)) as Record<string, unknown>
+    expect(raw.version).toBe(SETTINGS_FILE_VERSION)
+    expect(raw.exportedAt).toBe(1700000000000)
+    const parsed = parseSettingsFile(raw)
+    expect(parsed.settings.version).toBe(2)
+    expect(parsed.settings.services.baidu.appId).toBe('app')
+    expect(parsed.settings.services.baidu.secret).toBe('sk')
+    expect(parsed.settings.aiProviders[0]?.apiKey).toBe('key')
+  })
+
+  it('导出后重新导入得到同一份设置', () => {
+    const settings = normalizeSettings({
+      translateEngines: ['ai:x', 'mt:baidu'],
+      checkEngine: 'ai:x',
+      theme: 'dark',
+      glossary: [{ source: '羽译', target: 'Plumet' }],
+      services: { microsoft: { key: 'mk', region: 'eastasia', enabled: false } },
+    })
+    const parsed = parseSettingsFile(JSON.parse(exportSettingsFile(settings)) as unknown)
+    expect(parsed.settings).toEqual(settings)
+  })
+
+  it('导入旧版设置载荷时照常迁移', () => {
+    const parsed = parseSettingsFile({
+      version: 1,
+      exportedAt: 1700000000000,
+      settings: { version: 1, mtEnabled: { mymemory: false }, translateEngine: 'mt:baidu' },
+    })
+    expect(parsed.settings.services.mymemory.enabled).toBe(false)
+    expect(parsed.settings.translateEngines).toEqual(['mt:baidu'])
+    expect('mtEnabled' in (parsed.settings as unknown as Record<string, unknown>)).toBe(false)
+  })
+
+  it('缺少导出时间时记为 0 并照常收敛设置', () => {
+    const parsed = parseSettingsFile({ settings: { theme: 'dark' } })
+    expect(parsed.exportedAt).toBe(0)
+    expect(parsed.settings.theme).toBe('dark')
+  })
+
+  it('拒绝不是羽译设置的文件', () => {
+    expect(() => parseSettingsFile(null)).toThrow('文件内容不是羽译设置')
+    expect(() => parseSettingsFile([1, 2])).toThrow('文件内容不是羽译设置')
+    expect(() => parseSettingsFile({ version: 1 })).toThrow('文件里没有 settings 对象')
+  })
+
+  it('拒绝未知的文件版本', () => {
+    expect(() => parseSettingsFile({ version: 9, settings: {} })).toThrow('设置文件版本 9 不支持')
   })
 })

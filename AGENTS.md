@@ -23,7 +23,7 @@ pnpm install        安装依赖
 pnpm build          构建到 dist/（三次 Vite 构建：页面 / background / content）
 pnpm dev            监听构建（改完仍需在扩展页点刷新）
 pnpm typecheck      tsc --noEmit
-pnpm test           vitest 单元测试（418 个）
+pnpm test           vitest 单元测试（424 个）
 pnpm verify         检查 dist/manifest 与页面资源引用是否完整
 pnpm package        把 dist/ 打成 release/yuyi-<版本>.zip（解压后可直接加载）
 pnpm docs:check     检查 AGENTS.md / CONTRIBUTING.md / docs 里提到的路径与链接是否还存在
@@ -56,11 +56,11 @@ $env:NODE_OPTIONS='--use-system-ca'; $env:YUYI_LIVE='1'; pnpm vitest run tests/l
 src/background/    Service Worker：唯一联网的地方；右键菜单、快捷键、端口任务；page.ts 把弹窗的网页翻译命令转给标签页
 src/content/       Content Script：划词气泡与网页翻译；page/ 下是网页翻译（text/collect/inline/render/translate/pill），selection-hit.ts 统一读取选区（普通 Range / Shadow DOM / 输入框三种来源），scanSelectionText() 按 DOM 结构扫出选区文字并标出夹带的脚本/隐藏节点（划词守卫态用它），structure.ts 把选区周围结构（标题链 / 相邻段（评论区与聊天列表按对话顺序取上下各最多 2 条评论/消息） / 列表 / 表格；跳过站点框架）装配成有预算的上下文（读取文字时穿透 open shadowRoot，B 站评论卡这类 Web Components 也能取到相邻评论），ui-mark.ts 统一识别自己的 UI，theme.ts 是页面内 Shadow DOM 的主题变量镜像
 src/popup/         工具栏弹窗（唯一界面，340×600）：翻译/历史 tab 在头部、设置条（含润色方向）、输入框内动作（检查/润色/翻译）与右上角 × 清空、翻译本页与页面显示切换菜单
-src/options/       设置页（新标签页，顶栏 6 分类）：App.tsx 外壳与通用/翻译/词典/其它分区、DictSection 词典开关与展示项、EnginesSection 引擎槽位（翻译面板多选 + 拖动/键盘排序）、ServicesSection 服务列表与详情、ShortcutSection 快捷键录制与冲突校验、test.ts 连接测试与授权
+src/options/       设置页（新标签页，顶栏 6 分类）：App.tsx 外壳与通用/翻译/词典/其它分区（其它含备份与迁移）、DictSection 词典开关与展示项、EnginesSection 引擎槽位（翻译面板多选 + 拖动/键盘排序）、ServicesSection 服务列表与详情、ShortcutSection 快捷键录制与冲突校验、test.ts 连接测试与授权
 src/learning/      生词本页面：App 统筹统计/列表/导入导出，ReviewSession 是复习台，CardList 是卡片列表，CardDictionary 是卡片内的富词条块，learning.css 是页面专用样式
 src/app/           弹窗里用的 React 组件：TranslatePanel / EnginePicker 引擎多选与排序 / DictCard 词典卡 / CheckView / PolishView / marks/MarksView / LangBar / HistoryList / PageButton / SectionTitle / useJob 统一任务 hook（翻译任务按引擎分槽）
 src/core/          与界面无关的逻辑：providers/ 引擎（services.ts 服务定义与就绪判定、labels.ts 引擎显示名（content 侧也用，不拖入 provider 实现）、ai/ 预设与 OpenAI 兼容适配、mt/ 谷歌、MyMemory、百度、微软、md5、lang-map、batch、dict/ 有道与 Free Dictionary 词典）、dictionary/ 词判断与查词缓存、收藏用的词条快照（snapshot.ts）、engine 路由、inline-markup 内联标记解析与占位符编解码、cache、lang、text、errors、messaging、check、marks、polish、shortcuts 快捷键绑定与录入规则
-src/storage/       chrome.storage.local 封装：local / settings / history / learning（卡片与 SM-2 排程、统计、导入导出）
+src/storage/       chrome.storage.local 封装：local / settings（含导入导出）/ history / learning（卡片与 SM-2 排程、统计、导入导出）
 src/ui/            theme.css 设计变量与设置页组件、主题应用、页面跳转（openOptions 支持 hash 深链）
 public/            manifest.json、图标（原图在 assets/icon-master.png，矢量源在 assets/icon-master.svg）与 _locales/zh_CN/messages.json（manifest 的 name / description 走 __MSG_extName__ / __MSG_extDesc__，改文案改这里）
 scripts/           build.mjs（三次构建）、verify-dist.mjs（产物自检）、check-docs.mjs（文档路径自检）、package.mjs（打 zip，纯 Node 无依赖）
@@ -90,6 +90,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 - **AI JSON 容错**：`extractJsonObject()` 剥掉代码块/前后缀 → zod 校验 → 失败一次修复重试（把上次输出回灌）→ 仍失败报 `parse`，绝不猜。
 - **收藏链路**：气泡结果卡「收藏」（单词/词典卡在底栏；`selection.ts` 调 `saveCard`，带原文/译文/页面标题/URL/语言对；卡片已无 `context` 字段，旧数据读入即丢弃；单词把词典服务返回的 `DictionaryEntry` 存成 `dictionary` 快照，句子取译文）与弹窗结果卡「收藏」（`TranslatePanel`，只有译文结果可收藏）。快照由 `src/core/dictionary/snapshot.ts` 收敛：音标/释义/英英释义/词形/例句/词组六类，条数与长度都有上限，坏数据丢弃。同一 `text + targetLang` 视为同一张卡（同一个词句换译入语言算另一张卡）：重复收藏直接返回已有卡、不再写入，按钮显示「已收藏」，**不新增卡片、不改动已存内容与 SRS 进度**。
 - **学习链路**：`src/storage/learning.ts` 存 `learning.v1`（`{version, cards, days, correct}`）→ 卡片字段含 `dictionary`（词典快照，旧卡为 `null`）/ `ease / interval / dueAt / reps / lapses`，`schedule()` 是简化 SM-2（again 10 分钟后重来并重置 reps、hard 间隔 ×1.2、good 首次 1 天/第二次 3 天后按 `interval × ease`、easy 在 good 基础上 ×1.3 且 ease +0.15，区间 1.3–2.8）→ `dueCards()` 按到期时间升序取前 20 张给复习台 → `gradeCard()` 同时累加 `days[今日]` 与 `correct`（只有 again 算错）→ `bookStats()` 派生今日新增/待复习/连续天数/正确率。导入只并卡片、不并统计；导出是 `{version, exportedAt, cards}` 的 JSON。生词本列表有快照时渲染音标（可点发音）、释义、英英释义、词形与例句的富卡片，没有快照退回 `translation` 纯文本；复习台答案仍只用 `translation`。
+- **设置备份与迁移**：`src/storage/settings.ts` 的 `exportSettingsFile()` 把整份设置写成 `{version: 1, exportedAt, settings}` 的 JSON（写前先 `normalizeSettings()`），`parseSettingsFile()` 校验信封、拒绝未知版本与非设置文件后再收敛一次；设置页「其它 → 备份与迁移」导出 `yuyi-settings-YYYY-MM-DD.json`，导入前 `window.confirm` 二次确认。导入只覆盖 `settings.v1`，不动 `history.v1` / `learning.v1` / 缓存，也**不迁移浏览器级的 `optional_host_permissions`**（自定义 / 本地端点换设备后要重新「授权并测试」）。旧版设置载荷（`version: 1`、`mtEnabled`、单个 `translateEngine`）导入时照常走迁移。
 - **打包**：`scripts/package.mjs` 用纯 Node（`zlib.deflateRawSync` + 手写 ZIP 结构，零依赖）把 `dist/` 打成 `release/yuyi-<manifest.version>.zip`；`release/` 已在 `.gitignore` 里。
 
 ## 7. 代码约定
@@ -214,6 +215,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 - **页面内快捷键会被焦点和站点抢占**：自定义键只在网页有焦点时生效（地址栏、开发者工具、扩展弹窗里都不触发）；页面自己更早的 capture 监听或 `preventDefault` 会把按键吞掉；`page` 动作只认顶层帧，iframe 里按无效；用户在 `edge://extensions/shortcuts`（Chrome 为 `chrome://extensions/shortcuts`）改的原生键设置页看不到，浏览器里显示的仍是 manifest 的值（待验证具体表现）。
 - **GitHub Pages 首次启用需要仓库管理员权限**：默认 `GITHUB_TOKEN` 访问 Pages API 一律 404，`.github/workflows/pages.yml` 里 `configure-pages` 的 `enablement: true` 因此在未启用 Pages 的仓库上失败（实测 2026-11-22：匿名与 GITHUB_TOKEN 都返回 404，带仓库管理员权限的 OAuth 凭据 `POST /repos/{owner}/{repo}/pages` 带 `{"build_type":"workflow"}` 才 201，随后重跑 workflow 成功）。首次部署前先让管理员在 Settings → Pages 把 Source 选成 GitHub Actions（或用带 admin 权限的凭据建 Pages 站点），再重跑失败的 run；启用后 workflow 正常发布，页面地址 https://isnotchangchengy.github.io/Plumet/privacy.html。
 - **manifest 的 name / description 走 _locales 本地化**：两者现在是 `__MSG_extName__` / `__MSG_extDesc__`，实际文案在 `public/_locales/zh_CN/messages.json`；manifest 必须同时有 `default_locale: "zh_CN"`，目录名用下划线（`zh-CN` 浏览器不认）。只提供 zh_CN，其他语言环境的浏览器回落到默认语言，仍显示中文。改文案后要重新 `pnpm build` → `pnpm package`；`scripts/verify-dist.mjs` 会检查默认语言消息文件与 `__MSG_` 键是否可解析。Edge 商店的 listing 语言也按包内 `_locales` 识别（实测 2026-11-22：没有 `_locales` 时后台只有 English (United States)，Add a language 无可选项）。
+- **设置文件不搬浏览器授权**：导出的 JSON 只含 `settings.v1` 载荷；自定义 / 本地 AI 端点的 `optional_host_permissions` 属于浏览器级授权，不随文件走。换设备导入后服务配置仍在，但会因未授权被判未就绪——去「服务」详情重新点「授权并测试」。
 
 ## 10. 每次改动后的验证清单
 
@@ -224,7 +226,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 3. 弹窗：点图标 → 光标已在输入框 → 输入一句英文 → `Enter` → 出中文；再输入一句中文 → `Enter` → 出英文（默认目标语言「智能」）；在引擎多选里勾两个引擎（结果卡按勾选顺序排列；拖动第一位的把手或聚焦后按 ↑ / ↓ 换序，重开菜单顺序与「主引擎」标记都还在，再翻同一句时结果卡顺序跟着变，查一个单词仍只出词典卡）；点「历史」再切回「翻译」，光标回到输入框；点到别处关掉弹窗再打开，切到「历史」tab 能找回刚才的结果；再输入一个单词（如 `hello`）→ 结果显示词典卡（音标与发音、中文释义、英英释义、词形变化），点音节按钮能出声；翻译后点「复制」→ 按钮短暂显示「已复制」；点输入框右上角 × → 输入、结果与收藏/复制态一起清空并回到空态；点页脚分体按钮右侧箭头 → 向上弹出「网页翻译设置」菜单，点「覆盖原文」后菜单关闭、勾选改到「覆盖原文」，再点菜单外空白处关闭；输入一个中文词（如 `苹果`）→ 词典卡标题变「英文释义」、拼音可点发音、正文是 apple；输入一个词典没有的人名或自造词 → 自动改用翻译并在结果里标「词典未收录，已改用翻译」（勾两个引擎时应同时出两张结果卡）
 4. 检查：弹窗输入框粘一段有拼写/语法错误的英文 → 点框内右下角「检查」→ 错误处红底划掉、黄色表示警告、绿色给改法；点「忽略」变灰；「终稿」里的替换正确
 5. 润色：在引擎选择下的设置条里展开「润色方向」勾「更诗意」并写一句自定义要求 → 点「润色」→ 合并视图里删除是红色划线、新增是绿底；「纯净稿」可复制；「再来一版」能重跑
-6. 设置页骨架：顶栏 6 个分类（多一个「词典」）都能切（浅色与深色各一遍），刷新后停在原来那个分类；「引擎」徽标数 = 不可用槽位数；改主题/目标语言 → 回弹窗看到生效；「其它 → 快捷键」点「修改」后按下组合键（如 Alt+Shift+Y）→ chip 换成新键、刷新页面后仍在 → 回网页按新键能翻译、旧默认键 `Alt+T` 不再触发；录一个浏览器保留组合（如 `Ctrl+T`）或另一动作已用的键 → 就地报错且不保存；按 `Backspace` 清除 → 显示「未设置」且网页里不再触发；非默认时右侧出现「恢复默认」→ 点回 `Alt+T` 后网页里恢复生效；录制中按 `Esc` → 取消且原值不变
+6. 设置页骨架：顶栏 6 个分类（多一个「词典」）都能切（浅色与深色各一遍），刷新后停在原来那个分类；「引擎」徽标数 = 不可用槽位数；改主题/目标语言 → 回弹窗看到生效；「其它 → 快捷键」点「修改」后按下组合键（如 Alt+Shift+Y）→ chip 换成新键、刷新页面后仍在 → 回网页按新键能翻译、旧默认键 `Alt+T` 不再触发；录一个浏览器保留组合（如 `Ctrl+T`）或另一动作已用的键 → 就地报错且不保存；按 `Backspace` 清除 → 显示「未设置」且网页里不再触发；非默认时右侧出现「恢复默认」→ 点回 `Alt+T` 后网页里恢复生效；录制中按 `Esc` → 取消且原值不变；「其它 → 备份与迁移」点「导出设置」下载 `yuyi-settings-<日期>.json`（文件里有 `version` / `exportedAt` / `settings`），改几项设置后点「导入设置」选它 → 确认后设置回滚、其它分区显示导入值，翻译历史与生词本不受影响；导入随手写的 `{}` → 提示「导入失败：文件里没有 settings 对象」
 7. 引擎页：翻译面板是多选菜单（已选项置顶、第一行标「主引擎」，勾选多个后可拖动六点把手或聚焦把手按 ↑ / ↓ 重排，落点有品牌色线）、其余三个槽位是下拉，只列可用服务；多选里部分不可用时标「部分不可用」；把「网页翻译」选到一个没配置的服务（或清掉它的凭证）→ 状态变「不可用」+ 出现「去配置」，点它能跳到对应服务详情
 8. 服务页：免费通道开关能停用（引擎列表里随即消失）；百度填 AppID/密钥后「测试连接」有结果；微软只填 Key 也能测；添加一个 AI 服务（预设或自定义）→ 「授权并测试」有结果；改完回列表状态点跟着变；删除 AI 服务后引擎列表不再出现它；AI 详情里「思考强度」默认是「跟随模型默认」（此时请求体不带 `reasoning_effort`），改成「高」再测一次能正常返回（不支持该参数的服务会报错，改回默认即可）
 9. 历史 tab：弹窗里能回看、能删除，检查/润色条目前有类型标签
@@ -238,4 +240,4 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 
 ## 11. 路线图状态
 
-已完成：M0–M7（骨架、服务商层 + 设置页、检查 / 润色、划词、网页翻译、学习 + 打包、多服务 + 设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑。各里程碑的范围与验收、后续计划见 `docs/design.md` 的「里程碑与状态」表（本文只留这份摘要）。
+已完成：M0–M7（骨架、服务商层 + 设置页、检查 / 润色、划词、网页翻译、学习 + 打包、多服务 + 设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑、设置导入导出。各里程碑的范围与验收、后续计划见 `docs/design.md` 的「里程碑与状态」表（本文只留这份摘要）。

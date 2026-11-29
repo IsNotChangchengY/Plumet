@@ -80,6 +80,8 @@ export type Settings = {
 
 export const SETTINGS_KEY = 'settings.v1'
 
+export const SETTINGS_FILE_VERSION = 1
+
 export const DEFAULT_TRANSLATE_ENGINE = 'mt:google-free'
 
 export const MT_SERVICE_IDS: MtServiceId[] = ['google-free', 'mymemory', 'baidu', 'microsoft']
@@ -284,4 +286,42 @@ export function patchMtService(
   patch: Partial<MtServiceConfig>,
 ): Record<MtServiceId, MtServiceConfig> {
   return { ...settings.services, [id]: { ...settings.services[id], ...patch } }
+}
+
+export type SettingsFile = {
+  version: typeof SETTINGS_FILE_VERSION
+  exportedAt: number
+  settings: Settings
+}
+
+export type ParsedSettingsFile = {
+  settings: Settings
+  exportedAt: number
+}
+
+export function exportSettingsFile(settings: Settings, now = Date.now()): string {
+  const payload: SettingsFile = {
+    version: SETTINGS_FILE_VERSION,
+    exportedAt: now,
+    settings: normalizeSettings(settings),
+  }
+  return JSON.stringify(payload, null, 2)
+}
+
+export function parseSettingsFile(raw: unknown): ParsedSettingsFile {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('文件内容不是羽译设置')
+  }
+  const payload = raw as Record<string, unknown>
+  if (payload.version !== undefined && payload.version !== SETTINGS_FILE_VERSION) {
+    throw new Error(`设置文件版本 ${String(payload.version)} 不支持`)
+  }
+  const stored = payload.settings
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+    throw new Error('文件里没有 settings 对象')
+  }
+  return {
+    settings: normalizeSettings(stored),
+    exportedAt: typeof payload.exportedAt === 'number' ? payload.exportedAt : 0,
+  }
 }

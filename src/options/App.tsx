@@ -1,6 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent } from 'react'
 import type { Settings } from '../storage/settings'
-import { DEFAULT_SETTINGS, loadSettings, normalizeSettings, saveSettings } from '../storage/settings'
+import {
+  DEFAULT_SETTINGS,
+  exportSettingsFile,
+  loadSettings,
+  normalizeSettings,
+  parseSettingsFile,
+  saveSettings,
+} from '../storage/settings'
 import { engineReadiness, listEngines } from '../core/providers/registry'
 import { LANGUAGES, SMART_TARGET_LANG, TARGET_LANGUAGES } from '../core/lang'
 import { clearCache } from '../core/cache'
@@ -54,6 +62,7 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [tab, setTab] = useState<Tab>(initial.tab)
   const [detail, setDetail] = useState(initial.detail)
+  const fileRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     void loadSettings().then(setSettings)
@@ -115,6 +124,40 @@ export default function App() {
     await saveSettings(next)
     setSettings(next)
     setNotice('已恢复默认设置')
+  }
+
+  const handleExportSettings = () => {
+    const blob = new Blob([exportSettingsFile(settings)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `yuyi-settings-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    setNotice('设置已导出为 JSON 文件（含服务密钥与 API 密钥，请妥善保管）')
+  }
+
+  const handleImportSettings = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const parsed = parseSettingsFile(JSON.parse(await file.text()) as unknown)
+      const exported = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString('zh-CN') : '未知时间'
+      const confirmed = window.confirm(
+        `导入 ${exported} 备份的设置？这会覆盖当前全部设置（引擎顺序、服务密钥、快捷键等），但不会改动翻译历史、生词本与缓存。`,
+      )
+      if (!confirmed) return
+      await saveSettings(parsed.settings)
+      setSettings(parsed.settings)
+      setNotice(
+        `设置已导入：${parsed.settings.aiProviders.length} 个 AI 服务、${parsed.settings.translateEngines.length} 个翻译引擎`,
+      )
+    } catch (error) {
+      setNotice(`导入失败：${error instanceof Error ? error.message : '文件格式不对'}`)
+    }
   }
 
   const savedText = savedAt ? `已自动保存 ${new Date(savedAt).toLocaleTimeString('zh-CN')}` : '修改后自动保存'
@@ -360,6 +403,29 @@ export default function App() {
             <div className="cat-head">
               <h1>其它</h1>
             </div>
+
+            <section className="card section">
+              <SectionTitle icon="swap">备份与迁移</SectionTitle>
+              <p className="hint">
+                导出文件包含服务密钥与 AI API 密钥，请妥善保管。导入会覆盖当前全部设置，但不会改动翻译历史、生词本与缓存；自定义
+                AI 服务的域名授权属于浏览器权限，换设备后需要到「服务」里重新「授权并测试」。
+              </p>
+              <div className="row wrap">
+                <button type="button" className="btn" onClick={handleExportSettings}>
+                  导出设置
+                </button>
+                <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+                  导入设置
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(event) => void handleImportSettings(event)}
+                />
+              </div>
+            </section>
 
             <section className="card section">
               <SectionTitle icon="shield">数据与隐私</SectionTitle>

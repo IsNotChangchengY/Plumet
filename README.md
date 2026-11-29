@@ -65,6 +65,10 @@ AI 服务与机器翻译可勾选多个并拖动排序，同一句按顺序并�
 </p>
 <p align="center"><sub>勾选多个引擎，同一句按顺序各出一张结果卡</sub></p>
 
+### 设置备份与迁移
+
+设置页「其它 → 备份与迁移」把整份设置（服务密钥、AI 服务的 Base URL / API Key / 模型、引擎顺序、快捷键等）导出成一个 JSON 文件；换设备或重装后导入即可恢复，导入前二次确认。只迁移设置，不包含翻译历史、生词本与缓存；自定义 AI 域名的浏览器授权需要在新设备上重新「授权并测试」。
+
 ### 从商店安装
 
 - **Microsoft Edge**：已上架 [Microsoft Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa)，点「获取」即可安装，后续版本由商店自动更新。
@@ -117,7 +121,7 @@ src/options/      设置页（新标签页）：通用 / 翻译 / 词典 / 引�
 src/learning/     生词本页面：统计、卡片列表、复习台
 src/app/          弹窗里复用的 React 组件
 src/core/         与界面无关的逻辑：服务商、词典、缓存、引擎路由、messaging 等
-src/storage/      chrome.storage.local 封装：settings / history / learning
+src/storage/      chrome.storage.local 封装：settings（含导入导出）/ history / learning
 src/ui/           设计变量（theme.css）与主题应用
 public/           manifest.json 与扩展图标（矢量源在 assets/icon-master.svg）
 scripts/          构建、产物自检、文档路径检查与零依赖打包
