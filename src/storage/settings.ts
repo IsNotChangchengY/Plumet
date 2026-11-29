@@ -82,6 +82,16 @@ export const SETTINGS_KEY = 'settings.v1'
 
 export const SETTINGS_FILE_VERSION = 1
 
+export const ENCRYPTED_SETTINGS_FILE_VERSION = 2
+
+export const SETTINGS_KDF_ITERATIONS = 210000
+
+const SETTINGS_KDF_NAME = 'PBKDF2-SHA-256'
+const SETTINGS_SALT_BYTES = 16
+const SETTINGS_IV_BYTES = 12
+const SETTINGS_MIN_KDF_ITERATIONS = 100000
+const SETTINGS_MAX_KDF_ITERATIONS = 1000000
+
 export const DEFAULT_TRANSLATE_ENGINE = 'mt:google-free'
 
 export const MT_SERVICE_IDS: MtServiceId[] = ['google-free', 'mymemory', 'baidu', 'microsoft']
@@ -296,12 +306,28 @@ export type SettingsFile = {
 
 export type SettingsExportOptions = {
   includeSensitive?: boolean
+  password?: string
 }
 
 export type ParsedSettingsFile = {
   settings: Settings
   exportedAt: number
 }
+
+export type EncryptedSettingsFile = {
+  version: typeof ENCRYPTED_SETTINGS_FILE_VERSION
+  exportedAt: number
+  encrypted: true
+  kdf: typeof SETTINGS_KDF_NAME
+  iterations: number
+  salt: string
+  iv: string
+  data: string
+}
+
+export type OpenedSettingsFile =
+  | { kind: 'plain'; file: ParsedSettingsFile }
+  | { kind: 'encrypted'; file: EncryptedSettingsFile }
 
 export function hasSensitiveSettings(settings: Settings): boolean {
   return (
@@ -325,18 +351,26 @@ function withoutSensitiveSettings(settings: Settings): Settings {
   }
 }
 
-export function exportSettingsFile(
+function buildSettingsFile(settings: Settings, includeSensitive: boolean, now: number): SettingsFile {
+  const normalized = normalizeSettings(settings)
+  return {
+    version: SETTINGS_FILE_VERSION,
+    exportedAt: now,
+    settings: includeSensitive ? normalized : withoutSensitiveSettings(normalized),
+  }
+}
+
+export async function exportSettingsFile(
   settings: Settings,
   options: SettingsExportOptions = {},
   now = Date.now(),
-): string {
-  const normalized = normalizeSettings(settings)
-  const payload: SettingsFile = {
-    version: SETTINGS_FILE_VERSION,
-    exportedAt: now,
-    settings: options.includeSensitive === true ? normalized : withoutSensitiveSettings(normalized),
-  }
-  return JSON.stringify(payload, null, 2)
+): Promise<string> {
+  const includeSensitive = options.includeSensitive === true
+  const payload = buildSettingsFile(settings, includeSensitive, now)
+  if (!includeSensitive) return JSON.stringify(payload, null, 2)
+  const password = options.password ?? ''
+  if (password.trim() === '') throw new Error('导出密钥需要先设置密码')
+  return JSON.stringify(await encryptSettingsFile(payload, password), null, 2)
 }
 
 export function parseSettingsFile(raw: unknown): ParsedSettingsFile {
@@ -355,4 +389,135 @@ export function parseSettingsFile(raw: unknown): ParsedSettingsFile {
     settings: normalizeSettings(stored),
     exportedAt: typeof payload.exportedAt === 'number' ? payload.exportedAt : 0,
   }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+async function deriveSettingsKey(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number,
+): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, [
+    'deriveKey',
+  ])
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+
+async function encryptSettingsFile(payload: SettingsFile, password: string): Promise<EncryptedSettingsFile> {
+  const salt: Uint8Array<ArrayBuffer> = crypto.getRandomValues(new Uint8Array(SETTINGS_SALT_BYTES))
+  const iv: Uint8Array<ArrayBuffer> = crypto.getRandomValues(new Uint8Array(SETTINGS_IV_BYTES))
+  const key = await deriveSettingsKey(password, salt, SETTINGS_KDF_ITERATIONS)
+  const data = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(JSON.stringify(payload)),
+  )
+  return {
+    version: ENCRYPTED_SETTINGS_FILE_VERSION,
+    exportedAt: payload.exportedAt,
+    encrypted: true,
+    kdf: SETTINGS_KDF_NAME,
+    iterations: SETTINGS_KDF_ITERATIONS,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    data: bytesToBase64(new Uint8Array(data)),
+  }
+}
+
+function readEncryptedSettingsFile(payload: Record<string, unknown>): EncryptedSettingsFile {
+  if (payload.version !== ENCRYPTED_SETTINGS_FILE_VERSION) {
+    throw new Error(`设置文件版本 ${String(payload.version)} 不支持`)
+  }
+  if (payload.kdf !== SETTINGS_KDF_NAME) {
+    throw new Error('不支持的加密方式')
+  }
+  const iterations = payload.iterations
+  if (
+    typeof iterations !== 'number' ||
+    !Number.isInteger(iterations) ||
+    iterations < SETTINGS_MIN_KDF_ITERATIONS ||
+    iterations > SETTINGS_MAX_KDF_ITERATIONS
+  ) {
+    throw new Error('加密参数不合法')
+  }
+  const salt = asString(payload.salt)
+  const iv = asString(payload.iv)
+  const data = asString(payload.data)
+  if (!salt || !iv || !data) {
+    throw new Error('加密数据不完整')
+  }
+  try {
+    if (base64ToBytes(salt).length !== SETTINGS_SALT_BYTES || base64ToBytes(iv).length !== SETTINGS_IV_BYTES) {
+      throw new Error('加密参数不合法')
+    }
+    base64ToBytes(data)
+  } catch {
+    throw new Error('加密参数不合法')
+  }
+  return {
+    version: ENCRYPTED_SETTINGS_FILE_VERSION,
+    exportedAt: typeof payload.exportedAt === 'number' ? payload.exportedAt : 0,
+    encrypted: true,
+    kdf: SETTINGS_KDF_NAME,
+    iterations,
+    salt,
+    iv,
+    data,
+  }
+}
+
+export function openSettingsFile(raw: unknown): OpenedSettingsFile {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('文件内容不是羽译设置')
+  }
+  const payload = raw as Record<string, unknown>
+  if (payload.encrypted === true) {
+    return { kind: 'encrypted', file: readEncryptedSettingsFile(payload) }
+  }
+  if (payload.version === ENCRYPTED_SETTINGS_FILE_VERSION) {
+    throw new Error('加密设置文件缺少 encrypted 标记')
+  }
+  return { kind: 'plain', file: parseSettingsFile(payload) }
+}
+
+export async function decryptSettingsFile(file: EncryptedSettingsFile, password: string): Promise<ParsedSettingsFile> {
+  if (password.trim() === '') {
+    throw new Error('请输入密码')
+  }
+  let decrypted: ArrayBuffer
+  try {
+    const key = await deriveSettingsKey(password, base64ToBytes(file.salt), file.iterations)
+    decrypted = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64ToBytes(file.iv) },
+      key,
+      base64ToBytes(file.data),
+    )
+  } catch {
+    throw new Error('密码错误或文件已损坏')
+  }
+  let payload: unknown
+  try {
+    payload = JSON.parse(new TextDecoder().decode(decrypted)) as unknown
+  } catch {
+    throw new Error('文件已损坏')
+  }
+  return parseSettingsFile(payload)
 }

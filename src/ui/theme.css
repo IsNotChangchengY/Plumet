@@ -1490,6 +1490,14 @@ select option:checked {
   margin-bottom: 14px;
 }
 
+.dialog .field {
+  margin-bottom: 18px;
+}
+
+.dialog .banner {
+  margin-bottom: 14px;
+}
+
 .choice-group {
   display: flex;
   flex-direction: column;

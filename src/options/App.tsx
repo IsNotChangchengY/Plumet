@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import type { Settings } from '../storage/settings'
+import type { EncryptedSettingsFile, ParsedSettingsFile, Settings } from '../storage/settings'
 import {
   DEFAULT_SETTINGS,
+  decryptSettingsFile,
   exportSettingsFile,
   hasSensitiveSettings,
   loadSettings,
   normalizeSettings,
-  parseSettingsFile,
+  openSettingsFile,
   saveSettings,
 } from '../storage/settings'
 import { engineReadiness, listEngines } from '../core/providers/registry'
@@ -64,8 +65,14 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(initial.tab)
   const [detail, setDetail] = useState(initial.detail)
   const [exportIncludesSecrets, setExportIncludesSecrets] = useState(false)
+  const [exportPassword, setExportPassword] = useState('')
+  const [exportError, setExportError] = useState('')
+  const [importPassword, setImportPassword] = useState('')
+  const [importPasswordError, setImportPasswordError] = useState('')
+  const [pendingEncryptedFile, setPendingEncryptedFile] = useState<EncryptedSettingsFile | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
   const exportDialogRef = useRef<HTMLDialogElement | null>(null)
+  const importDialogRef = useRef<HTMLDialogElement | null>(null)
 
   useEffect(() => {
     void loadSettings().then(setSettings)
@@ -131,26 +138,53 @@ export default function App() {
 
   const openExportDialog = () => {
     setExportIncludesSecrets(false)
+    setExportPassword('')
+    setExportError('')
     exportDialogRef.current?.showModal()
   }
 
-  const handleExportSettings = () => {
-    exportDialogRef.current?.close()
-    const blob = new Blob([exportSettingsFile(settings, { includeSensitive: exportIncludesSecrets })], {
-      type: 'application/json',
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `yuyi-settings-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
+  const handleExportSettings = async () => {
+    try {
+      const text = await exportSettingsFile(settings, {
+        includeSensitive: exportIncludesSecrets,
+        password: exportPassword,
+      })
+      exportDialogRef.current?.close()
+      const blob = new Blob([text], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `yuyi-settings-${new Date().toISOString().slice(0, 10)}.json`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+      setExportPassword('')
+      setExportError('')
+      setNotice(
+        exportIncludesSecrets
+          ? '设置已导出为加密文件（含服务密钥与 API 密钥，导入时需要密码）'
+          : '设置已导出为 JSON 文件（不含服务密钥与 API 密钥）',
+      )
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : '文件生成失败')
+    }
+  }
+
+  const applyImportSettings = async (parsed: ParsedSettingsFile) => {
+    const exported = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString('zh-CN') : '未知时间'
+    const secretWarning =
+      !hasSensitiveSettings(parsed.settings) && hasSensitiveSettings(settings)
+        ? '\n\n这个文件不含服务密钥与 API 密钥，导入后本机现有密钥会被清空。'
+        : ''
+    const confirmed = window.confirm(
+      `导入 ${exported} 备份的设置？这会覆盖当前全部设置（引擎顺序、服务密钥、快捷键等），但不会改动翻译历史、生词本与缓存。${secretWarning}`,
+    )
+    if (!confirmed) return
+    await saveSettings(parsed.settings)
+    setSettings(parsed.settings)
     setNotice(
-      exportIncludesSecrets
-        ? '设置已导出为 JSON 文件（含服务密钥与 API 密钥，请妥善保管）'
-        : '设置已导出为 JSON 文件（不含服务密钥与 API 密钥）',
+      `设置已导入：${parsed.settings.aiProviders.length} 个 AI 服务、${parsed.settings.translateEngines.length} 个翻译引擎`,
     )
   }
 
@@ -159,23 +193,29 @@ export default function App() {
     event.target.value = ''
     if (!file) return
     try {
-      const parsed = parseSettingsFile(JSON.parse(await file.text()) as unknown)
-      const exported = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString('zh-CN') : '未知时间'
-      const secretWarning =
-        !hasSensitiveSettings(parsed.settings) && hasSensitiveSettings(settings)
-          ? '\n\n这个文件不含服务密钥与 API 密钥，导入后本机现有密钥会被清空。'
-          : ''
-      const confirmed = window.confirm(
-        `导入 ${exported} 备份的设置？这会覆盖当前全部设置（引擎顺序、服务密钥、快捷键等），但不会改动翻译历史、生词本与缓存。${secretWarning}`,
-      )
-      if (!confirmed) return
-      await saveSettings(parsed.settings)
-      setSettings(parsed.settings)
-      setNotice(
-        `设置已导入：${parsed.settings.aiProviders.length} 个 AI 服务、${parsed.settings.translateEngines.length} 个翻译引擎`,
-      )
+      const opened = openSettingsFile(JSON.parse(await file.text()) as unknown)
+      if (opened.kind === 'encrypted') {
+        setPendingEncryptedFile(opened.file)
+        setImportPassword('')
+        setImportPasswordError('')
+        importDialogRef.current?.showModal()
+        return
+      }
+      await applyImportSettings(opened.file)
     } catch (error) {
       setNotice(`导入失败：${error instanceof Error ? error.message : '文件格式不对'}`)
+    }
+  }
+
+  const handleDecryptImport = async () => {
+    if (!pendingEncryptedFile) return
+    try {
+      const parsed = await decryptSettingsFile(pendingEncryptedFile, importPassword)
+      importDialogRef.current?.close()
+      setPendingEncryptedFile(null)
+      await applyImportSettings(parsed)
+    } catch (error) {
+      setImportPasswordError(error instanceof Error ? error.message : '解密失败')
     }
   }
 
@@ -426,8 +466,8 @@ export default function App() {
             <section className="card section">
               <SectionTitle icon="swap">备份与迁移</SectionTitle>
               <p className="hint">
-                导出时可选择是否包含服务密钥与 AI API 密钥：不包含适合分享或普通备份，包含适合自己换设备完整迁移（请妥善保管文件）。导入会覆盖当前全部设置，但不会改动翻译历史、生词本与缓存；自定义 AI
-                服务的域名授权属于浏览器权限，换设备后需要到「服务」里重新「授权并测试」。
+                导出时可选择是否包含服务密钥与 AI API 密钥：不包含适合分享或普通备份；包含时会用密码加密，适合自己换设备完整迁移。导入会覆盖当前全部设置，但不会改动翻译历史、生词本与缓存；自定义
+                AI 服务的域名授权属于浏览器权限，换设备后需要到「服务」里重新「授权并测试」。
               </p>
               <div className="row wrap">
                 <button type="button" className="btn" onClick={openExportDialog}>
@@ -480,14 +520,17 @@ export default function App() {
         <h2 className="dialog-title" id="export-dialog-title">
           导出设置
         </h2>
-        <p className="hint">选择是否把服务密钥与 AI API 密钥写进文件。默认不包含，适合分享或普通备份。</p>
+        <p className="hint">选择是否把服务密钥与 AI API 密钥写进文件。不包含适合分享或普通备份；包含时会用密码加密。</p>
         <div className="choice-group">
           <label className={`choice${exportIncludesSecrets ? '' : ' is-on'}`}>
             <input
               type="radio"
               name="export-sensitive"
               checked={!exportIncludesSecrets}
-              onChange={() => setExportIncludesSecrets(false)}
+              onChange={() => {
+                setExportIncludesSecrets(false)
+                setExportError('')
+              }}
             />
             <span className="choice-body">
               <span className="choice-title">不含密钥</span>
@@ -499,21 +542,87 @@ export default function App() {
               type="radio"
               name="export-sensitive"
               checked={exportIncludesSecrets}
-              onChange={() => setExportIncludesSecrets(true)}
+              onChange={() => {
+                setExportIncludesSecrets(true)
+                setExportError('')
+              }}
             />
             <span className="choice-body">
               <span className="choice-title">包含密钥</span>
-              <span className="hint">连同服务密钥与 AI API 密钥一起导出，仅用于自己换设备完整迁移。</span>
+              <span className="hint">连同服务密钥与 AI API 密钥一起导出，并用密码加密；仅用于自己换设备迁移。</span>
             </span>
           </label>
         </div>
+        {exportIncludesSecrets ? (
+          <label className="field">
+            <span className="field-label">设置密码</span>
+            <input
+              className="input"
+              type="password"
+              value={exportPassword}
+              autoComplete="new-password"
+              placeholder="导入这个文件时需要输入同一个密码"
+              onChange={(event) => {
+                setExportPassword(event.target.value)
+                setExportError('')
+              }}
+            />
+            <span className="hint">文件会用 AES-256 加密保存；忘记密码就无法恢复密钥。</span>
+          </label>
+        ) : null}
+        {exportError ? <p className="banner error">{exportError}</p> : null}
         <div className="row">
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={() => exportDialogRef.current?.close()}>
             取消
           </button>
-          <button type="button" className="btn primary" onClick={handleExportSettings}>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void handleExportSettings()}
+            disabled={exportIncludesSecrets && exportPassword.trim() === ''}
+          >
             导出
+          </button>
+        </div>
+      </dialog>
+
+      <dialog
+        ref={importDialogRef}
+        className="dialog"
+        aria-labelledby="import-dialog-title"
+        onClose={() => setPendingEncryptedFile(null)}
+      >
+        <h2 className="dialog-title" id="import-dialog-title">
+          输入密码
+        </h2>
+        <p className="hint">这个设置文件已加密，请输入导出时设置的密码。</p>
+        <label className="field">
+          <span className="field-label">密码</span>
+          <input
+            className="input"
+            type="password"
+            value={importPassword}
+            autoComplete="current-password"
+            onChange={(event) => {
+              setImportPassword(event.target.value)
+              setImportPasswordError('')
+            }}
+          />
+        </label>
+        {importPasswordError ? <p className="banner error">{importPasswordError}</p> : null}
+        <div className="row">
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={() => importDialogRef.current?.close()}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void handleDecryptImport()}
+            disabled={importPassword.trim() === ''}
+          >
+            解密并导入
           </button>
         </div>
       </dialog>

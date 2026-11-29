@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SETTINGS,
+  ENCRYPTED_SETTINGS_FILE_VERSION,
   SETTINGS_FILE_VERSION,
+  SETTINGS_KDF_ITERATIONS,
+  decryptSettingsFile,
   defaultServices,
   exportSettingsFile,
   hasSensitiveSettings,
   normalizeSettings,
+  openSettingsFile,
   parseSettingsFile,
   primaryTranslateEngine,
 } from '../src/storage/settings'
@@ -97,24 +101,27 @@ describe('normalizeSettings', () => {
 })
 
 describe('settings 文件导入导出', () => {
-  it('导出文件带版本、导出时间与完整设置', () => {
+  it('导出文件带版本、导出时间与完整设置', async () => {
     const settings = normalizeSettings({
       services: { baidu: { appId: 'app', secret: 'sk' } },
       aiProviders: [{ baseUrl: 'https://ai.example', apiKey: 'key', model: 'm' }],
     })
     const raw = JSON.parse(
-      exportSettingsFile(settings, { includeSensitive: true }, 1700000000000),
+      await exportSettingsFile(settings, { includeSensitive: true, password: 'yuyi-pass' }, 1700000000000),
     ) as Record<string, unknown>
-    expect(raw.version).toBe(SETTINGS_FILE_VERSION)
+    expect(raw.version).toBe(ENCRYPTED_SETTINGS_FILE_VERSION)
     expect(raw.exportedAt).toBe(1700000000000)
-    const parsed = parseSettingsFile(raw)
+    const opened = openSettingsFile(raw)
+    if (opened.kind !== 'encrypted') throw new Error('应当识别为加密文件')
+    const parsed = await decryptSettingsFile(opened.file, 'yuyi-pass')
     expect(parsed.settings.version).toBe(2)
+    expect(parsed.exportedAt).toBe(1700000000000)
     expect(parsed.settings.services.baidu.appId).toBe('app')
     expect(parsed.settings.services.baidu.secret).toBe('sk')
     expect(parsed.settings.aiProviders[0]?.apiKey).toBe('key')
   })
 
-  it('导出后重新导入得到同一份设置', () => {
+  it('导出后重新导入得到同一份设置', async () => {
     const settings = normalizeSettings({
       translateEngines: ['ai:x', 'mt:baidu'],
       checkEngine: 'ai:x',
@@ -122,13 +129,15 @@ describe('settings 文件导入导出', () => {
       glossary: [{ source: '羽译', target: 'Plumet' }],
       services: { microsoft: { key: 'mk', region: 'eastasia', enabled: false } },
     })
-    const parsed = parseSettingsFile(
-      JSON.parse(exportSettingsFile(settings, { includeSensitive: true })) as unknown,
+    const opened = openSettingsFile(
+      JSON.parse(await exportSettingsFile(settings, { includeSensitive: true, password: 'yuyi-pass' })) as unknown,
     )
+    if (opened.kind !== 'encrypted') throw new Error('应当识别为加密文件')
+    const parsed = await decryptSettingsFile(opened.file, 'yuyi-pass')
     expect(parsed.settings).toEqual(settings)
   })
 
-  it('默认导出不含服务密钥与 API 密钥，其余设置原样保留', () => {
+  it('默认导出不含服务密钥与 API 密钥，其余设置原样保留', async () => {
     const settings = normalizeSettings({
       translateEngines: ['ai:x', 'mt:baidu'],
       services: {
@@ -138,7 +147,7 @@ describe('settings 文件导入导出', () => {
       aiProviders: [{ baseUrl: 'https://ai.example', apiKey: 'key', model: 'm' }],
     })
     expect(hasSensitiveSettings(settings)).toBe(true)
-    const parsed = parseSettingsFile(JSON.parse(exportSettingsFile(settings)) as unknown)
+    const parsed = parseSettingsFile(JSON.parse(await exportSettingsFile(settings)) as unknown)
     expect(parsed.settings.services.baidu.appId).toBe('')
     expect(parsed.settings.services.baidu.secret).toBe('')
     expect(parsed.settings.services.microsoft.key).toBe('')
@@ -147,6 +156,68 @@ describe('settings 文件导入导出', () => {
     expect(parsed.settings.aiProviders[0]?.apiKey).toBe('')
     expect(parsed.settings.aiProviders[0]?.baseUrl).toBe('https://ai.example')
     expect(hasSensitiveSettings(parsed.settings)).toBe(false)
+  })
+
+  it('包含密钥的导出文件里没有明文凭证', async () => {
+    const settings = normalizeSettings({
+      services: { baidu: { appId: 'baidu-app-id', secret: 'baidu-secret-value' } },
+      aiProviders: [{ baseUrl: 'https://ai.example', apiKey: 'ai-secret-value', model: 'm' }],
+    })
+    const text = await exportSettingsFile(settings, {
+      includeSensitive: true,
+      password: 'yuyi-pass',
+    })
+    expect(text).not.toContain('baidu-app-id')
+    expect(text).not.toContain('baidu-secret-value')
+    expect(text).not.toContain('ai-secret-value')
+    const raw = JSON.parse(text) as Record<string, unknown>
+    expect(raw.version).toBe(ENCRYPTED_SETTINGS_FILE_VERSION)
+    expect(raw.encrypted).toBe(true)
+    expect(raw.kdf).toBe('PBKDF2-SHA-256')
+    expect(raw.iterations).toBe(SETTINGS_KDF_ITERATIONS)
+    expect(typeof raw.salt).toBe('string')
+    expect(typeof raw.iv).toBe('string')
+    expect(typeof raw.data).toBe('string')
+  })
+
+  it('包含密钥但没有密码时拒绝导出', async () => {
+    const settings = normalizeSettings({ services: { baidu: { secret: 'sk' } } })
+    await expect(exportSettingsFile(settings, { includeSensitive: true })).rejects.toThrow(
+      '导出密钥需要先设置密码',
+    )
+  })
+
+  it('密码错误时拒绝解密', async () => {
+    const settings = normalizeSettings({ services: { baidu: { secret: 'sk' } } })
+    const opened = openSettingsFile(
+      JSON.parse(await exportSettingsFile(settings, { includeSensitive: true, password: 'right-pass' })) as unknown,
+    )
+    if (opened.kind !== 'encrypted') throw new Error('应当识别为加密文件')
+    await expect(decryptSettingsFile(opened.file, 'wrong-pass')).rejects.toThrow('密码错误或文件已损坏')
+  })
+
+  it('不含密钥的导出仍是明文，打开后无需密码', async () => {
+    const settings = normalizeSettings({ services: { baidu: { secret: 'sk' } } })
+    const raw = JSON.parse(await exportSettingsFile(settings)) as Record<string, unknown>
+    expect(raw.version).toBe(SETTINGS_FILE_VERSION)
+    expect(raw.encrypted).toBeUndefined()
+    const opened = openSettingsFile(raw)
+    if (opened.kind !== 'plain') throw new Error('应当识别为明文文件')
+    expect(opened.file.settings.services.baidu.secret).toBe('')
+  })
+
+  it('拒绝非法加密参数', () => {
+    const envelope = {
+      version: ENCRYPTED_SETTINGS_FILE_VERSION,
+      encrypted: true,
+      iterations: SETTINGS_KDF_ITERATIONS,
+      salt: 'AAAA',
+      iv: 'AAAA',
+      data: 'AAAA',
+    }
+    expect(() => openSettingsFile({ ...envelope, kdf: 'AES-CBC' })).toThrow('不支持的加密方式')
+    expect(() => openSettingsFile({ ...envelope, kdf: 'PBKDF2-SHA-256', iterations: 5 })).toThrow('加密参数不合法')
+    expect(() => openSettingsFile({ version: ENCRYPTED_SETTINGS_FILE_VERSION })).toThrow('加密设置文件缺少 encrypted 标记')
   })
 
   it('hasSensitiveSettings 对任一凭证字段都返回 true', () => {
