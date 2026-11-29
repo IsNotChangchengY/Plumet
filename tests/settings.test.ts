@@ -4,6 +4,7 @@ import {
   SETTINGS_FILE_VERSION,
   defaultServices,
   exportSettingsFile,
+  hasSensitiveSettings,
   normalizeSettings,
   parseSettingsFile,
   primaryTranslateEngine,
@@ -101,7 +102,9 @@ describe('settings 文件导入导出', () => {
       services: { baidu: { appId: 'app', secret: 'sk' } },
       aiProviders: [{ baseUrl: 'https://ai.example', apiKey: 'key', model: 'm' }],
     })
-    const raw = JSON.parse(exportSettingsFile(settings, 1700000000000)) as Record<string, unknown>
+    const raw = JSON.parse(
+      exportSettingsFile(settings, { includeSensitive: true }, 1700000000000),
+    ) as Record<string, unknown>
     expect(raw.version).toBe(SETTINGS_FILE_VERSION)
     expect(raw.exportedAt).toBe(1700000000000)
     const parsed = parseSettingsFile(raw)
@@ -119,8 +122,38 @@ describe('settings 文件导入导出', () => {
       glossary: [{ source: '羽译', target: 'Plumet' }],
       services: { microsoft: { key: 'mk', region: 'eastasia', enabled: false } },
     })
-    const parsed = parseSettingsFile(JSON.parse(exportSettingsFile(settings)) as unknown)
+    const parsed = parseSettingsFile(
+      JSON.parse(exportSettingsFile(settings, { includeSensitive: true })) as unknown,
+    )
     expect(parsed.settings).toEqual(settings)
+  })
+
+  it('默认导出不含服务密钥与 API 密钥，其余设置原样保留', () => {
+    const settings = normalizeSettings({
+      translateEngines: ['ai:x', 'mt:baidu'],
+      services: {
+        baidu: { appId: 'app', secret: 'sk' },
+        microsoft: { key: 'mk', region: 'eastasia', enabled: false },
+      },
+      aiProviders: [{ baseUrl: 'https://ai.example', apiKey: 'key', model: 'm' }],
+    })
+    expect(hasSensitiveSettings(settings)).toBe(true)
+    const parsed = parseSettingsFile(JSON.parse(exportSettingsFile(settings)) as unknown)
+    expect(parsed.settings.services.baidu.appId).toBe('')
+    expect(parsed.settings.services.baidu.secret).toBe('')
+    expect(parsed.settings.services.microsoft.key).toBe('')
+    expect(parsed.settings.services.microsoft.region).toBe('eastasia')
+    expect(parsed.settings.translateEngines).toEqual(['ai:x', 'mt:baidu'])
+    expect(parsed.settings.aiProviders[0]?.apiKey).toBe('')
+    expect(parsed.settings.aiProviders[0]?.baseUrl).toBe('https://ai.example')
+    expect(hasSensitiveSettings(parsed.settings)).toBe(false)
+  })
+
+  it('hasSensitiveSettings 对任一凭证字段都返回 true', () => {
+    expect(hasSensitiveSettings(DEFAULT_SETTINGS)).toBe(false)
+    const services = defaultServices()
+    services.microsoft.key = 'mk'
+    expect(hasSensitiveSettings({ ...DEFAULT_SETTINGS, services })).toBe(true)
   })
 
   it('导入旧版设置载荷时照常迁移', () => {

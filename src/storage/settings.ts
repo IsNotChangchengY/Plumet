@@ -294,16 +294,47 @@ export type SettingsFile = {
   settings: Settings
 }
 
+export type SettingsExportOptions = {
+  includeSensitive?: boolean
+}
+
 export type ParsedSettingsFile = {
   settings: Settings
   exportedAt: number
 }
 
-export function exportSettingsFile(settings: Settings, now = Date.now()): string {
+export function hasSensitiveSettings(settings: Settings): boolean {
+  return (
+    settings.aiProviders.some((provider) => provider.apiKey !== '') ||
+    MT_SERVICE_IDS.some((id) => {
+      const service = settings.services[id]
+      return service.appId !== '' || service.secret !== '' || service.key !== ''
+    })
+  )
+}
+
+function withoutSensitiveSettings(settings: Settings): Settings {
+  const services = {} as Record<MtServiceId, MtServiceConfig>
+  for (const id of MT_SERVICE_IDS) {
+    services[id] = { ...settings.services[id], appId: '', secret: '', key: '' }
+  }
+  return {
+    ...settings,
+    services,
+    aiProviders: settings.aiProviders.map((provider) => ({ ...provider, apiKey: '' })),
+  }
+}
+
+export function exportSettingsFile(
+  settings: Settings,
+  options: SettingsExportOptions = {},
+  now = Date.now(),
+): string {
+  const normalized = normalizeSettings(settings)
   const payload: SettingsFile = {
     version: SETTINGS_FILE_VERSION,
     exportedAt: now,
-    settings: normalizeSettings(settings),
+    settings: options.includeSensitive === true ? normalized : withoutSensitiveSettings(normalized),
   }
   return JSON.stringify(payload, null, 2)
 }

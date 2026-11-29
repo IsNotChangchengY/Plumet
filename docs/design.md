@@ -135,7 +135,7 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 
 ## 7. 数据与存储
 
-全部 `chrome.storage.local`：`settings.v1`（载荷 version 2：`translateEngines` 多选引擎 + `services` 凭证表 + `dictionary` 词典开关/服务/展示项 + `aiProviders`；旧的 `mtEnabled` 与单个 `translateEngine` 在读取时自动迁移）、`history.v1`（最多 200 条，网页翻译不写入）、`cache.v1`（主缓存：TTL 7 天滑动、上限 1000 条、LRU）、`cache.segments.v1`（段缓存：TTL 7 天滑动、上限 3000 条，网页翻译逐段复用）、`dict.v1`（查词缓存：TTL 24 小时滑动、上限 200 条）、`learning.v1`（生词卡片 + 每日复习次数 + 正确次数；卡片量小，暂不迁 IndexedDB）。整份设置另可经「其它 → 备份与迁移」导出为 `{version: 1, exportedAt, settings}` 的 JSON（导入只覆盖设置，不动历史 / 生词本 / 缓存，也不搬浏览器级 host 权限）。
+全部 `chrome.storage.local`：`settings.v1`（载荷 version 2：`translateEngines` 多选引擎 + `services` 凭证表 + `dictionary` 词典开关/服务/展示项 + `aiProviders`；旧的 `mtEnabled` 与单个 `translateEngine` 在读取时自动迁移）、`history.v1`（最多 200 条，网页翻译不写入）、`cache.v1`（主缓存：TTL 7 天滑动、上限 1000 条、LRU）、`cache.segments.v1`（段缓存：TTL 7 天滑动、上限 3000 条，网页翻译逐段复用）、`dict.v1`（查词缓存：TTL 24 小时滑动、上限 200 条）、`learning.v1`（生词卡片 + 每日复习次数 + 正确次数；卡片量小，暂不迁 IndexedDB）。整份设置另可经「其它 → 备份与迁移」导出为 `{version: 1, exportedAt, settings}` 的 JSON（导出对话框可选是否包含服务密钥与 API 密钥，默认不含；导入只覆盖设置，不动历史 / 生词本 / 缓存，也不搬浏览器级 host 权限）。
 
 ## 8. 里程碑与状态
 
@@ -152,7 +152,7 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 | M7 词典接口 | ✅ | 单个英文词或 1–4 个汉字走词典（有道 / Free Dictionary API，中英双向），弹窗与气泡展示音标/拼音发音、释义、词形变化、例句与词组；设置页可按内容逐项开关；词典未收录时回退翻译并标注；`pnpm check` 全绿 |
 | UI v1「柔光」 | ✅ | 弹窗、划词气泡、触发图标、页内状态条、设置页统一到 `docs/ui-design.md`；浅色 / 深色两套变量，页面内 Shadow DOM 走主题镜像 |
 | 快捷键编辑 | ✅ | 设置页「其它 → 快捷键」录制、保留组合与重复校验、清除与恢复默认；content 监听 `keydown` 匹配自定义键，SW 只在绑定仍为默认时转发原生 `Alt+T` / `Alt+P`，200ms 去重 |
-| 设置导入导出 | ✅ | 「其它 → 备份与迁移」导出 / 导入整份设置（含服务密钥与 AI API 密钥）；导入校验信封版本、迁移旧载荷、二次确认；只覆盖设置，浏览器级域名授权需重新授权 |
+| 设置导入导出 | ✅ | 「其它 → 备份与迁移」导出 / 导入整份设置，导出对话框可选「不含密钥」（默认）或「包含密钥」；导入校验信封版本、迁移旧载荷、二次确认；只覆盖设置，浏览器级域名授权需重新授权 |
 
 ## 9. 明确不做（v1）
 

@@ -4,6 +4,7 @@ import type { Settings } from '../storage/settings'
 import {
   DEFAULT_SETTINGS,
   exportSettingsFile,
+  hasSensitiveSettings,
   loadSettings,
   normalizeSettings,
   parseSettingsFile,
@@ -62,7 +63,9 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [tab, setTab] = useState<Tab>(initial.tab)
   const [detail, setDetail] = useState(initial.detail)
+  const [exportIncludesSecrets, setExportIncludesSecrets] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const exportDialogRef = useRef<HTMLDialogElement | null>(null)
 
   useEffect(() => {
     void loadSettings().then(setSettings)
@@ -126,8 +129,16 @@ export default function App() {
     setNotice('已恢复默认设置')
   }
 
+  const openExportDialog = () => {
+    setExportIncludesSecrets(false)
+    exportDialogRef.current?.showModal()
+  }
+
   const handleExportSettings = () => {
-    const blob = new Blob([exportSettingsFile(settings)], { type: 'application/json' })
+    exportDialogRef.current?.close()
+    const blob = new Blob([exportSettingsFile(settings, { includeSensitive: exportIncludesSecrets })], {
+      type: 'application/json',
+    })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -136,7 +147,11 @@ export default function App() {
     link.click()
     link.remove()
     URL.revokeObjectURL(url)
-    setNotice('设置已导出为 JSON 文件（含服务密钥与 API 密钥，请妥善保管）')
+    setNotice(
+      exportIncludesSecrets
+        ? '设置已导出为 JSON 文件（含服务密钥与 API 密钥，请妥善保管）'
+        : '设置已导出为 JSON 文件（不含服务密钥与 API 密钥）',
+    )
   }
 
   const handleImportSettings = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -146,8 +161,12 @@ export default function App() {
     try {
       const parsed = parseSettingsFile(JSON.parse(await file.text()) as unknown)
       const exported = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString('zh-CN') : '未知时间'
+      const secretWarning =
+        !hasSensitiveSettings(parsed.settings) && hasSensitiveSettings(settings)
+          ? '\n\n这个文件不含服务密钥与 API 密钥，导入后本机现有密钥会被清空。'
+          : ''
       const confirmed = window.confirm(
-        `导入 ${exported} 备份的设置？这会覆盖当前全部设置（引擎顺序、服务密钥、快捷键等），但不会改动翻译历史、生词本与缓存。`,
+        `导入 ${exported} 备份的设置？这会覆盖当前全部设置（引擎顺序、服务密钥、快捷键等），但不会改动翻译历史、生词本与缓存。${secretWarning}`,
       )
       if (!confirmed) return
       await saveSettings(parsed.settings)
@@ -407,11 +426,11 @@ export default function App() {
             <section className="card section">
               <SectionTitle icon="swap">备份与迁移</SectionTitle>
               <p className="hint">
-                导出文件包含服务密钥与 AI API 密钥，请妥善保管。导入会覆盖当前全部设置，但不会改动翻译历史、生词本与缓存；自定义
-                AI 服务的域名授权属于浏览器权限，换设备后需要到「服务」里重新「授权并测试」。
+                导出时可选择是否包含服务密钥与 AI API 密钥：不包含适合分享或普通备份，包含适合自己换设备完整迁移（请妥善保管文件）。导入会覆盖当前全部设置，但不会改动翻译历史、生词本与缓存；自定义 AI
+                服务的域名授权属于浏览器权限，换设备后需要到「服务」里重新「授权并测试」。
               </p>
               <div className="row wrap">
-                <button type="button" className="btn" onClick={handleExportSettings}>
+                <button type="button" className="btn" onClick={openExportDialog}>
                   导出设置
                 </button>
                 <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
@@ -456,6 +475,48 @@ export default function App() {
           </>
         ) : null}
       </div>
+
+      <dialog ref={exportDialogRef} className="dialog" aria-labelledby="export-dialog-title">
+        <h2 className="dialog-title" id="export-dialog-title">
+          导出设置
+        </h2>
+        <p className="hint">选择是否把服务密钥与 AI API 密钥写进文件。默认不包含，适合分享或普通备份。</p>
+        <div className="choice-group">
+          <label className={`choice${exportIncludesSecrets ? '' : ' is-on'}`}>
+            <input
+              type="radio"
+              name="export-sensitive"
+              checked={!exportIncludesSecrets}
+              onChange={() => setExportIncludesSecrets(false)}
+            />
+            <span className="choice-body">
+              <span className="choice-title">不含密钥</span>
+              <span className="hint">只导出语言、引擎顺序、词典与快捷键等设置；导入后需要重新填写服务密钥。</span>
+            </span>
+          </label>
+          <label className={`choice${exportIncludesSecrets ? ' is-on' : ''}`}>
+            <input
+              type="radio"
+              name="export-sensitive"
+              checked={exportIncludesSecrets}
+              onChange={() => setExportIncludesSecrets(true)}
+            />
+            <span className="choice-body">
+              <span className="choice-title">包含密钥</span>
+              <span className="hint">连同服务密钥与 AI API 密钥一起导出，仅用于自己换设备完整迁移。</span>
+            </span>
+          </label>
+        </div>
+        <div className="row">
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={() => exportDialogRef.current?.close()}>
+            取消
+          </button>
+          <button type="button" className="btn primary" onClick={handleExportSettings}>
+            导出
+          </button>
+        </div>
+      </dialog>
     </div>
   )
 }
