@@ -1,4 +1,5 @@
 import { AppError, isAbortError, toAppError } from '../core/errors'
+import { ext } from '../core/webext'
 import { entryText } from '../core/dictionary/format'
 import { lookupWord } from '../core/dictionary/lookup'
 import { isDictionaryWord } from '../core/dictionary/word'
@@ -32,6 +33,27 @@ type Job = {
 }
 
 const jobs = new Map<string, Job>()
+
+const KEEP_ALIVE_MS = 20_000
+let keepAliveTimer: ReturnType<typeof setInterval> | null = null
+
+function pingKeepAlive(): void {
+  const api = ext()
+  if (!api) return
+  const pending = api.runtime.getPlatformInfo() as unknown as Promise<unknown> | undefined
+  if (pending && typeof pending.catch === 'function') void pending.catch(() => undefined)
+}
+
+function ensureKeepAlive(): void {
+  if (keepAliveTimer !== null) return
+  keepAliveTimer = setInterval(pingKeepAlive, KEEP_ALIVE_MS)
+}
+
+function stopKeepAliveIfIdle(): void {
+  if (jobs.size > 0 || keepAliveTimer === null) return
+  clearInterval(keepAliveTimer)
+  keepAliveTimer = null
+}
 
 function sendTo(job: Job, event: JobEvent): void {
   for (const port of job.ports) {
@@ -171,6 +193,7 @@ async function runTranslate(request: TranslateJobRequest, job: Job): Promise<voi
     sendError(job, request.requestId, error)
   } finally {
     jobs.delete(request.requestId)
+    stopKeepAliveIfIdle()
   }
 }
 
@@ -233,6 +256,7 @@ async function runDict(request: DictJobRequest, job: Job): Promise<void> {
     sendError(job, request.requestId, error)
   } finally {
     jobs.delete(request.requestId)
+    stopKeepAliveIfIdle()
   }
 }
 
@@ -300,6 +324,7 @@ async function runCheck(request: CheckJobRequest, job: Job): Promise<void> {
     sendError(job, request.requestId, error)
   } finally {
     jobs.delete(request.requestId)
+    stopKeepAliveIfIdle()
   }
 }
 
@@ -336,6 +361,7 @@ async function runPolishJob(request: PolishJobRequest, job: Job): Promise<void> 
     sendError(job, request.requestId, error)
   } finally {
     jobs.delete(request.requestId)
+    stopKeepAliveIfIdle()
   }
 }
 
@@ -364,6 +390,7 @@ async function runTest(request: TestJobRequest, job: Job): Promise<void> {
     sendError(job, request.requestId, error)
   } finally {
     jobs.delete(request.requestId)
+    stopKeepAliveIfIdle()
   }
 }
 
@@ -383,6 +410,7 @@ export function handleJobMessage(port: chrome.runtime.Port, request: JobRequest)
 
   const job: Job = { controller: new AbortController(), ports: new Set([port]) }
   jobs.set(request.requestId, job)
+  ensureKeepAlive()
 
   if (request.kind === 'translate') {
     void runTranslate(request, job)

@@ -211,7 +211,7 @@ interface DictionaryProvider {
 - 端点：`GET https://api.dictionaryapi.dev/api/v2/entries/en/<词>`，免 Key。
 - 返回数组，每个元素含 `word / phonetic / phonetics[] / meanings[].definitions[]`；取 `phonetics[].text + audio`、`meanings[].partOfSpeech` 与 `definitions[].definition / example`。
 - **404 = 未收录**：必须在 `ensureOk()` 之前判断，否则会被映射成 `config` 错误。
-- 能力表：只有音标、英英释义、例句；没有中文释义、词形变化与词组，设置页会把对应开关置灰。`supportsChinese: false`，中文词不会走这家（界面侧 `dictionaryQueryFor()` 直接跳过，SW 侧 `lookupWord()` 兜底抛 `config`）。
+- 能力表：只有音标、英英释义、例句；没有中文释义、词形变化与词组，设置页会把对应开关置灰。`supportsChinese: false`，中文词不会走这家（界面侧 `dictionaryQueryFor()` 直接跳过，背景脚本侧 `lookupWord()` 兜底抛 `config`）。
 
 ### 10.4 新增词典服务三步
 

@@ -1,6 +1,6 @@
 # 羽译 设计大纲
 
-> 状态：M0–M7 全部实现。本文件是产品与技术的总纲；工程约定见根目录 `AGENTS.md`，服务商对接细节见 `providers.md`。维护与同步规则见 [README.md](README.md)。
+> 状态：M0–M7 全部实现；Chromium MV3 与 Firefox 140+ 同一份代码（真机 Firefox 冒烟待验证）。本文件是产品与技术的总纲；工程约定见根目录 `AGENTS.md`，服务商对接细节见 `providers.md`。维护与同步规则见 [README.md](README.md)。
 
 ## 1. 定位
 
@@ -78,14 +78,14 @@
 - 服务：`src/core/providers/dict/` 下两个免 Key 实现——有道词典 `dict.youdao.com/jsonapi`（英→中走 `ec`：音标 + 英美发音、中文释义、英英释义、词形变化、双语例句、常用词组；中→英走 `ce`：拼音 + 发音、英文对应词）与 Free Dictionary API（英英释义、音标、例句，仅英→中）。服务定义在 `providers/dict/services.ts`，各自带 `capabilities` 与 `supportsChinese`，设置页据此禁用当前服务不提供的展示项。
 - 数据：`DictionaryEntry`（`direction` + `phonetics / translations / definitions / forms / examples / phrases`）+ `settings.dictionary`（开关、服务、六个展示开关）；展示开关只影响呈现，不影响抓取。中文词条复用同一结构：`direction: 'zh-en'`，`translations` 放英文对应词，`phonetics` 是拼音，例句是「中文原句 + 英文译文」，所以卡片只需把释义标题从「中文释义」换成「英文释义」。
 - 回退：词典未收录（适配器返回 `null`）或请求失败时，静默改用翻译，并在 `JobResult.notice` 里带一句说明；勾了多个引擎时回退会跑全部已勾选引擎（`settings.translateEngines`，请求带 `engineIds`），弹窗与气泡按顺序逐引擎出结果卡，没带 `engineIds` 的旧调用仍回退主引擎。这是唯一允许的降级，只作用于查词；命中词典仍只回一张词典卡。词典卡底栏的「引擎翻译」是用户手动触发的同类切换：不关词典设置，只让这次划词改走翻译引擎（单引擎出单词卡、多引擎出结果卡，与词典关闭时一致）；引擎结果底栏最左的「词典翻译」是反向切换，`engineMode` 复位后重新走查词链路，命中 `dict.v1` 缓存即秒回词典卡。
-- 缓存：落盘在 `chrome.storage.local` 的 `dict.v1`（版本化载荷），键 `服务:小写词`，TTL 24 小时滑动（命中刷新时间）、上限 200 条，整包 1.5 秒防抖写入；SW 约 30 秒空闲就可能被回收，内存缓存留不住，而两百条词条的体量远小于译文缓存，落盘后重开浏览器也能命中。
+- 缓存：落盘在 `chrome.storage.local` 的 `dict.v1`（版本化载荷），键 `服务:小写词`，TTL 24 小时滑动（命中刷新时间）、上限 200 条，整包 1.5 秒防抖写入；背景脚本约 30 秒空闲就可能被回收，内存缓存留不住，而两百条词条的体量远小于译文缓存，落盘后重开浏览器也能命中。
 - 发音：有道用 `dictvoice?audio=<词>&type=1|2`（英式 / 美式）直接播；无音频或播放失败时退回 `speechSynthesis`。气泡里的播放受宿主页 CSP 影响，弹窗不受影响（待验证：`media-src` 白名单站点）。
 
 ### 2.9 快捷键编辑（已实现）
 - 约束：MV3 的 `chrome.commands` 只有 `getAll()`，没有 `update()`（那是 Firefox 的能力），扩展改不了 manifest 里的原生快捷键，所以 `Alt+T` / `Alt+P` 只能作为默认值。
-- 混合方案：设置页只改 `settings.shortcuts` 的两个绑定（`{code, alt, ctrl, shift, meta}`，`null` 表示未设置）；SW 收到 `chrome.commands.onCommand` 后先 `loadSettings()`，只有该动作仍是默认绑定才转发给标签页，改过的动作交给 content script 的 `keydown`（capture）匹配执行。两条路径可能同时命中，content 用 200ms 的 `lastAction` 去重。
+- 混合方案：设置页只改 `settings.shortcuts` 的两个绑定（`{code, alt, ctrl, shift, meta}`，`null` 表示未设置）；背景脚本收到 `chrome.commands.onCommand` 后先 `loadSettings()`，只有该动作仍是默认绑定才转发给标签页，改过的动作交给 content script 的 `keydown`（capture）匹配执行。两条路径可能同时命中，content 用 200ms 的 `lastAction` 去重。
 - 录入规则（`src/core/shortcuts.ts`）：必须带 Ctrl 或 Alt；Win / Command 键、裸键、浏览器保留组合（`Ctrl+T` / `Ctrl+W` / `Alt+F4` / `Ctrl+Shift+N` 等）拒绝并给出中文原因；两个动作撞键时优先保「翻译选中内容」；`normalizeShortcuts()` 读入时把非法值与坏数据回退默认。
-- 限制：自定义键只在网页有焦点时生效（地址栏、开发者工具、扩展弹窗里不触发）；站点自己更早的 capture 监听或 `preventDefault` 会抢走按键；`page` 动作只认顶层帧，iframe 里按无效；在 `edge://extensions/shortcuts`（Chrome 为 `chrome://extensions/shortcuts`）改的原生键设置页看不到（待验证）。
+- 限制：自定义键只在网页有焦点时生效（地址栏、开发者工具、扩展弹窗里不触发）；站点自己更早的 capture 监听或 `preventDefault` 会抢走按键；`page` 动作只认顶层帧，iframe 里按无效；在 `edge://extensions/shortcuts`（Chrome 为 `chrome://extensions/shortcuts`）改的原生键设置页看不到（待验证）。Firefox 上 `Alt+T` / `Alt+P` 可能被菜单栏助记键（Tools / Page）抢走（待验证），被抢就让用户改用自定义键——content 的 `keydown` 路径不依赖 manifest。
 
 ## 3. 荧光笔标注规范（M2 的核心）
 
@@ -113,12 +113,13 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 
 ## 5. 技术架构
 
-- Service Worker：唯一联网方；消息路由、右键菜单、原生命令（只在绑定仍为默认键时转发）、任务表、缓存、写历史。
+- 背景脚本：唯一联网方；消息路由、右键菜单、原生命令（只在绑定仍为默认键时转发）、任务表、缓存、写历史。Chromium 用 MV3 Service Worker，Firefox 不支持 `service_worker`（bug 1573659）而用 `background.scripts` 事件页，所以 `public/manifest.json` 同时声明两个键：Chrome ≥ 121 忽略 `scripts`、Firefox 忽略 `service_worker`（`web-ext lint` 对后者报预期内的 BACKGROUND_SERVICE_WORKER_IGNORED，另有 Firefox for Android 142 之前不识别 `data_collection_permissions` 的提示，不影响桌面版）。Firefox 事件页空闲约 30 秒卸载，打开的 Port 不保活，`jobs.ts` 在任务表非空时每 20 秒调一次 `runtime.getPlatformInfo()` 续命，任务清空即停。
 - Content Script：页面 DOM 读写（划词/网页翻译），不发网络请求。
-- 扩展页面（弹窗/设置/生词本）：React 渲染，直接用 `chrome.storage`。
-- 通信：Port 协议（`translate` / `dict` / `check` / `polish` / `cancel` / `test` → `delta`（多引擎时带 `engineId`）/ `progress` / `engineDone` / `done` / `dictDone` / `checkDone` / `polishDone` / `testDone` / `error`），`requestId` 对齐；网页翻译的控制走一次性消息：弹窗 → `runtime.sendMessage` → SW 取当前标签页 → `tabs.sendMessage` → content script，进度反方向 `runtime.sendMessage` 广播回弹窗。
+- 扩展页面（弹窗/设置/生词本）：React 渲染，直接用扩展存储。
+- 跨浏览器适配层：业务代码不直接写 `chrome.*`，统一走 `src/core/webext.ts`——`ext()` 优先取 `globalThis.browser`（Firefox 与 Chrome 148+ 原生 Promise），否则回退 `chrome`（Chrome 121–147 已 Promise 化），判定标准是 `runtime.id` 存在；`contextMenus` 在 Firefox 叫 `menus`（同一套 API），由 `menusApi()` 取、`clearMenus()` 包掉 Promise 与回调两种签名。
+- 通信：Port 协议（`translate` / `dict` / `check` / `polish` / `cancel` / `test` → `delta`（多引擎时带 `engineId`）/ `progress` / `engineDone` / `done` / `dictDone` / `checkDone` / `polishDone` / `testDone` / `error`），`requestId` 对齐；网页翻译的控制走一次性消息：弹窗 → `runtime.sendMessage` → 背景脚本取当前标签页 → `tabs.sendMessage` → content script，进度反方向 `runtime.sendMessage` 广播回弹窗。
 - 构建：一个 `scripts/build.mjs` 连跑三次 Vite（页面多入口三条：`popup` / `options` / `learning`、background ESM、content IIFE）。
-- 权限：`storage / unlimitedStorage / contextMenus`（`scripting` / `activeTab` 代码里零使用，已移除）；`<all_urls>` 内容脚本；内置服务商（谷歌、MyMemory、百度、Azure、OpenAI、Gemini、xAI 等固定域名）写进 `host_permissions`，自定义 / 本地端点仍走 `optional_host_permissions` + 点击授权。
+- 权限：`storage / unlimitedStorage / contextMenus`（`scripting` / `activeTab` 代码里零使用，已移除；`contextMenus` 在 Firefox 下是 `menus` 的别名）；`<all_urls>` 内容脚本；内置服务商（谷歌、MyMemory、百度、Azure、OpenAI、Gemini、xAI 等固定域名）写进 `host_permissions`，自定义 / 本地端点仍走 `optional_host_permissions` + 点击授权。
 
 ## 6. 服务商策略
 
@@ -135,7 +136,7 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 
 ## 7. 数据与存储
 
-全部 `chrome.storage.local`：`settings.v1`（载荷 version 2：`translateEngines` 多选引擎 + `services` 凭证表 + `dictionary` 词典开关/服务/展示项 + `aiProviders`；旧的 `mtEnabled` 与单个 `translateEngine` 在读取时自动迁移）、`history.v1`（最多 200 条，网页翻译不写入）、`cache.v1`（主缓存：TTL 7 天滑动、上限 1000 条、LRU）、`cache.segments.v1`（段缓存：TTL 7 天滑动、上限 3000 条，网页翻译逐段复用）、`dict.v1`（查词缓存：TTL 24 小时滑动、上限 200 条）、`learning.v1`（生词卡片 + 每日复习次数 + 正确次数；卡片量小，暂不迁 IndexedDB）。整份设置另可经「其它 → 备份与迁移」导出：默认不含密钥，是 `{version: 1, exportedAt, settings}` 的明文 JSON；选择包含密钥时必须设置密码，文件改写为 `{version: 2, encrypted: true, kdf: 'PBKDF2-SHA-256', iterations, salt, iv, data}` 的 AES-256-GCM 加密信封（PBKDF2 迭代 600,000 次）。导入只覆盖设置，不动历史 / 生词本 / 缓存，也不搬浏览器级 host 权限；加密文件导入时先输密码解密。导入文件超过 2 MB 会在读取前直接拒绝；`normalizeSettings()` 对语言 / 主题 / 页面模式 / 数值字段与 `aiProviders` / `glossary` / `polishChips` / `translateEngines` 做白名单收敛与数量上限（50 / 500 / 50 / 50），坏条目直接丢弃；加密信封的 `salt` / `iv` / `data` 做规范 base64 与长度校验（16 B / 12 B / 24 字符–4 MB），`data` 只在解密时解码一次；导出同样按 2 MB 检查，避免生成无法再导入的备份。明文文件还必须 `version: 1` 且 `settings` 至少含一个已知字段；含密钥导出要求密码至少 8 位并在对话框二次确认；非敏感导出会检测 `baseUrl` / `endpoint` 里的 URL 凭证并在对话框提醒。
+全部扩展存储（Chromium 与 Firefox 都是 `chrome.storage.local`）：`settings.v1`（载荷 version 2：`translateEngines` 多选引擎 + `services` 凭证表 + `dictionary` 词典开关/服务/展示项 + `aiProviders`；旧的 `mtEnabled` 与单个 `translateEngine` 在读取时自动迁移）、`history.v1`（最多 200 条，网页翻译不写入）、`cache.v1`（主缓存：TTL 7 天滑动、上限 1000 条、LRU）、`cache.segments.v1`（段缓存：TTL 7 天滑动、上限 3000 条，网页翻译逐段复用）、`dict.v1`（查词缓存：TTL 24 小时滑动、上限 200 条）、`learning.v1`（生词卡片 + 每日复习次数 + 正确次数；卡片量小，暂不迁 IndexedDB）。整份设置另可经「其它 → 备份与迁移」导出：默认不含密钥，是 `{version: 1, exportedAt, settings}` 的明文 JSON；选择包含密钥时必须设置密码，文件改写为 `{version: 2, encrypted: true, kdf: 'PBKDF2-SHA-256', iterations, salt, iv, data}` 的 AES-256-GCM 加密信封（PBKDF2 迭代 600,000 次）。导入只覆盖设置，不动历史 / 生词本 / 缓存，也不搬浏览器级 host 权限；加密文件导入时先输密码解密。导入文件超过 2 MB 会在读取前直接拒绝；`normalizeSettings()` 对语言 / 主题 / 页面模式 / 数值字段与 `aiProviders` / `glossary` / `polishChips` / `translateEngines` 做白名单收敛与数量上限（50 / 500 / 50 / 50），坏条目直接丢弃；加密信封的 `salt` / `iv` / `data` 做规范 base64 与长度校验（16 B / 12 B / 24 字符–4 MB），`data` 只在解密时解码一次；导出同样按 2 MB 检查，避免生成无法再导入的备份。明文文件还必须 `version: 1` 且 `settings` 至少含一个已知字段；含密钥导出要求密码至少 8 位并在对话框二次确认；非敏感导出会检测 `baseUrl` / `endpoint` 里的 URL 凭证并在对话框提醒。
 
 ## 8. 里程碑与状态
 
@@ -151,9 +152,10 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 | M6 多服务 + 设置页重设计 | ✅ | 百度 / 微软适配器可用（需自备密钥），Gemini / Grok / ChatGPT 预设可添加；引擎只用就绪服务、失败不降级；设置页顶栏 5 分类，服务页列表 + 详情；`pnpm check` 全绿 |
 | M7 词典接口 | ✅ | 单个英文词或 1–4 个汉字走词典（有道 / Free Dictionary API，中英双向），弹窗与气泡展示音标/拼音发音、释义、词形变化、例句与词组；设置页可按内容逐项开关；词典未收录时回退翻译并标注；`pnpm check` 全绿 |
 | UI v1「柔光」 | ✅ | 弹窗、划词气泡、触发图标、页内状态条、设置页统一到 `docs/ui-design.md`；浅色 / 深色两套变量，页面内 Shadow DOM 走主题镜像 |
-| 快捷键编辑 | ✅ | 设置页「其它 → 快捷键」录制、保留组合与重复校验、清除与恢复默认；content 监听 `keydown` 匹配自定义键，SW 只在绑定仍为默认时转发原生 `Alt+T` / `Alt+P`，200ms 去重 |
+| 快捷键编辑 | ✅ | 设置页「其它 → 快捷键」录制、保留组合与重复校验、清除与恢复默认；content 监听 `keydown` 匹配自定义键，背景脚本只在绑定仍为默认时转发原生 `Alt+T` / `Alt+P`，200ms 去重 |
+| Firefox 兼容 | ✅（真机待验证） | 同一份 manifest 在 Chromium ≥ 121（Service Worker）与 Firefox 140+（事件页）都能加载；业务代码的扩展 API 调用经 `src/core/webext.ts` 适配；`web-ext lint` 0 errors；本机未装 Firefox，真机冒烟待验证 |
 | 设置导入导出 | ✅ | 「其它 → 备份与迁移」导出 / 导入整份设置，导出对话框可选「不含密钥」（默认）或「包含密钥」——含密钥导出必须设密码，文件为 AES-256-GCM 加密信封；导入校验信封版本、加密文件先输密码解密、迁移旧载荷、二次确认；导入前置校验 2 MB 文件上限、白名单收敛非法字段并限制数组数量；密码至少 8 位二次确认、明文文件身份校验、非敏感导出的 URL 凭证提醒；只覆盖设置，浏览器级域名授权需重新授权 |
 
 ## 9. 明确不做（v1）
 
-Firefox / 移动端、云同步与账号、PDF 翻译、悬浮取词、TMX 术语库导入、遥测、AI 自动出题、多词库管理、侧栏常驻面板与独立面板页面（v1 只有工具栏弹窗）。
+移动端、云同步与账号、PDF 翻译、悬浮取词、TMX 术语库导入、遥测、AI 自动出题、多词库管理、侧栏常驻面板与独立面板页面（v1 只有工具栏弹窗）。

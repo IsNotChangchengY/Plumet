@@ -17,6 +17,7 @@ let commands: string[]
 function setChrome(): void {
   const stub = {
     runtime: {
+      id: 'test-extension',
       sendMessage: (message: { command: string }) => {
         commands.push(message.command)
         if (message.command === 'restore') {

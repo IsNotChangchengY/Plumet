@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { PageCommandName, PageCommandResult, PageState } from '../core/messaging'
 import { isPageStateEvent } from '../core/messaging'
 import type { PageMode } from '../storage/settings'
+import { ext } from '../core/webext'
 
 async function sendPageCommand(command: PageCommandName, mode?: PageMode): Promise<PageCommandResult> {
-  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) {
+  const api = ext()
+  if (!api) {
     return { ok: false, reason: '当前环境不支持网页翻译' }
   }
   try {
-    const result = (await chrome.runtime.sendMessage({
+    const result = (await api.runtime.sendMessage({
       type: 'yuyi:page-command',
       command,
       mode,
@@ -62,15 +64,16 @@ export function PageButton({ mode = 'bilingual', onModeChange, onStarted }: Prop
     const listener = (message: unknown): void => {
       if (isPageStateEvent(message)) setStatus(message.state)
     }
+    const api = ext()
     try {
-      chrome.runtime.onMessage.addListener(listener)
+      api?.runtime.onMessage.addListener(listener)
     } catch {
       return () => undefined
     }
     return () => {
       alive = false
       try {
-        chrome.runtime.onMessage.removeListener(listener)
+        api?.runtime.onMessage.removeListener(listener)
       } catch {
         // 忽略移除失败
       }

@@ -1,9 +1,12 @@
 import type { PageCommand, PageCommandResult } from '../core/messaging'
 import { isPageCommand } from '../core/messaging'
+import { ext } from '../core/webext'
 
 async function activeTabId(): Promise<number | null> {
+  const api = ext()
+  if (!api) return null
   try {
-    const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
+    const tabs = await api.tabs.query({ active: true, currentWindow: true })
     const id = tabs[0]?.id
     return typeof id === 'number' ? id : null
   } catch {
@@ -14,8 +17,10 @@ async function activeTabId(): Promise<number | null> {
 export async function forwardPageCommand(command: PageCommand): Promise<PageCommandResult> {
   const tabId = await activeTabId()
   if (tabId === null) return { ok: false, reason: '没有找到当前标签页' }
+  const api = ext()
+  if (!api) return { ok: false, reason: '没有找到当前标签页' }
   try {
-    const result = (await chrome.tabs.sendMessage(tabId, command, { frameId: 0 })) as
+    const result = (await api.tabs.sendMessage(tabId, command, { frameId: 0 })) as
       | PageCommandResult
       | undefined
     if (!result || typeof result !== 'object') {
@@ -31,7 +36,9 @@ export async function forwardPageCommand(command: PageCommand): Promise<PageComm
 }
 
 export function setupPageRouter(): void {
-  chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  const api = ext()
+  if (!api) return
+  api.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
     if (!isPageCommand(message)) return false
     void forwardPageCommand(message).then(sendResponse)
     return true

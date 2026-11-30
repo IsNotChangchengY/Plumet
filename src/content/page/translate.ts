@@ -3,6 +3,7 @@ import type { PageMode, Settings } from '../../storage/settings'
 import { loadSettings } from '../../storage/settings'
 import { resolveTargetLang } from '../../core/lang'
 import { isYuyiNode } from '../ui-mark'
+import { ext } from '../../core/webext'
 import { requestTextTranslation } from '../translate-client'
 import type { PageUnit, SkipCounts } from './collect'
 import { collectUnits } from './collect'
@@ -72,7 +73,9 @@ function ensurePill(): Pill {
 
 function notifyPanel(): void {
   try {
-    const response = chrome.runtime.sendMessage({ type: 'yuyi:page-state', state }) as unknown
+    const api = ext()
+    if (!api) return
+    const response = api.runtime.sendMessage({ type: 'yuyi:page-state', state }) as unknown
     const promise = response as Promise<unknown> | undefined
     if (promise && typeof promise.catch === 'function') void promise.catch(() => undefined)
   } catch {

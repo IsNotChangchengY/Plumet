@@ -1,6 +1,7 @@
 import { isJobEvent, YUYI_PORT } from '../core/messaging'
 import type { JobEvent } from '../core/messaging'
 import { originPattern } from '../core/providers/ai/presets'
+import { ext } from '../core/webext'
 import type { AiProviderConfig, MtServiceConfig, MtServiceId } from '../storage/settings'
 
 export type TestResult = { latencyMs: number; sample: string }
@@ -13,7 +14,12 @@ function newRequestId(): string {
 function runTest(build: (requestId: string) => Record<string, unknown>): Promise<TestResult> {
   const requestId = newRequestId()
   return new Promise((resolve, reject) => {
-    const port = chrome.runtime.connect({ name: YUYI_PORT })
+    const api = ext()
+    if (!api) {
+      reject(new Error('当前环境不支持连接测试'))
+      return
+    }
+    const port = api.runtime.connect({ name: YUYI_PORT })
     const timer = setTimeout(() => {
       port.disconnect()
       reject(new Error('测试超时（60 秒），请检查网络或服务地址'))
@@ -50,8 +56,10 @@ export function testMtService(serviceId: MtServiceId, config: MtServiceConfig): 
 export async function requestHostPermission(baseUrl: string): Promise<boolean> {
   const pattern = originPattern(baseUrl)
   if (!pattern) return false
+  const api = ext()
+  if (!api) return false
   try {
-    return await chrome.permissions.request({ origins: [pattern] })
+    return await api.permissions.request({ origins: [pattern] })
   } catch {
     return false
   }
@@ -59,8 +67,9 @@ export async function requestHostPermission(baseUrl: string): Promise<boolean> {
 
 export function openLink(url: string): void {
   if (!url) return
-  if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
-    void chrome.tabs.create({ url })
+  const api = ext()
+  if (api) {
+    void api.tabs.create({ url })
     return
   }
   window.open(url, '_blank')
