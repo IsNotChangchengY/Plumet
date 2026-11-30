@@ -84,7 +84,9 @@ export const SETTINGS_FILE_VERSION = 1
 
 export const ENCRYPTED_SETTINGS_FILE_VERSION = 2
 
-export const SETTINGS_KDF_ITERATIONS = 210000
+export const SETTINGS_KDF_ITERATIONS = 600000
+
+export const SETTINGS_MIN_PASSWORD_CHARS = 8
 
 export const SETTINGS_FILE_MAX_BYTES = 2 * 1024 * 1024
 
@@ -110,6 +112,46 @@ const SETTINGS_MAX_HISTORY_LIMIT = 1000
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
 const SOURCE_LANG_CODES = new Set(LANGUAGES.map((item) => item.code))
 const TARGET_LANG_CODES = new Set(TARGET_LANGUAGES.map((item) => item.code))
+const SETTINGS_SHAPE_KEYS = [
+  'version',
+  'sourceLang',
+  'targetLang',
+  'translateEngines',
+  'checkEngine',
+  'polishEngine',
+  'pageEngine',
+  'services',
+  'dictionary',
+  'aiProviders',
+  'theme',
+  'selectionTrigger',
+  'selectionContextChars',
+  'selectionContextScope',
+  'pageMode',
+  'historyEnabled',
+  'historyLimit',
+  'glossary',
+  'polishChips',
+  'polishDirection',
+  'shortcuts',
+  'mtEnabled',
+  'translateEngine',
+]
+const URL_CREDENTIAL_PARAMS = new Set([
+  'api-key',
+  'apikey',
+  'api_key',
+  'access_token',
+  'accesstoken',
+  'token',
+  'sig',
+  'signature',
+  'secret',
+  'password',
+  'auth',
+  'authorization',
+  'key',
+])
 
 export const DEFAULT_TRANSLATE_ENGINE = 'mt:google-free'
 
@@ -457,6 +499,27 @@ export function hasSensitiveSettings(settings: Settings): boolean {
   )
 }
 
+function urlHasEmbeddedCredentials(value: string): boolean {
+  const text = value.trim()
+  if (!text) return false
+  let url: URL
+  try {
+    url = new URL(text)
+  } catch {
+    return false
+  }
+  if (url.username !== '' || url.password !== '') return true
+  for (const key of url.searchParams.keys()) {
+    if (URL_CREDENTIAL_PARAMS.has(key.toLowerCase())) return true
+  }
+  return false
+}
+
+export function hasEmbeddedUrlCredentials(settings: Settings): boolean {
+  if (settings.aiProviders.some((provider) => urlHasEmbeddedCredentials(provider.baseUrl))) return true
+  return MT_SERVICE_IDS.some((id) => urlHasEmbeddedCredentials(settings.services[id].endpoint))
+}
+
 function withoutSensitiveSettings(settings: Settings): Settings {
   const services = {} as Record<MtServiceId, MtServiceConfig>
   for (const id of MT_SERVICE_IDS) {
@@ -492,6 +555,9 @@ export async function exportSettingsFile(
   }
   const password = options.password ?? ''
   if (password.trim() === '') throw new Error('导出密钥需要先设置密码')
+  if (password.trim().length < SETTINGS_MIN_PASSWORD_CHARS) {
+    throw new Error(`密码至少 ${SETTINGS_MIN_PASSWORD_CHARS} 位`)
+  }
   const text = JSON.stringify(await encryptSettingsFile(payload, password), null, 2)
   assertSettingsFileSize(new TextEncoder().encode(text).byteLength)
   return text
@@ -502,12 +568,18 @@ export function parseSettingsFile(raw: unknown): ParsedSettingsFile {
     throw new Error('文件内容不是羽译设置')
   }
   const payload = raw as Record<string, unknown>
-  if (payload.version !== undefined && payload.version !== SETTINGS_FILE_VERSION) {
+  if (payload.version === undefined) {
+    throw new Error('文件内容不是羽译设置')
+  }
+  if (payload.version !== SETTINGS_FILE_VERSION) {
     throw new Error(`设置文件版本 ${String(payload.version)} 不支持`)
   }
   const stored = payload.settings
   if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
     throw new Error('文件里没有 settings 对象')
+  }
+  if (!(SETTINGS_SHAPE_KEYS as string[]).some((key) => key in (stored as Record<string, unknown>))) {
+    throw new Error('文件里没有有效的设置内容')
   }
   return {
     settings: normalizeSettings(stored),

@@ -3,9 +3,11 @@ import type { ChangeEvent } from 'react'
 import type { EncryptedSettingsFile, ParsedSettingsFile, Settings } from '../storage/settings'
 import {
   DEFAULT_SETTINGS,
+  SETTINGS_MIN_PASSWORD_CHARS,
   assertSettingsFileSize,
   decryptSettingsFile,
   exportSettingsFile,
+  hasEmbeddedUrlCredentials,
   hasSensitiveSettings,
   loadSettings,
   normalizeSettings,
@@ -67,13 +69,18 @@ export default function App() {
   const [detail, setDetail] = useState(initial.detail)
   const [exportIncludesSecrets, setExportIncludesSecrets] = useState(false)
   const [exportPassword, setExportPassword] = useState('')
+  const [exportPasswordConfirm, setExportPasswordConfirm] = useState('')
+  const [exportBusy, setExportBusy] = useState(false)
   const [exportError, setExportError] = useState('')
   const [importPassword, setImportPassword] = useState('')
   const [importPasswordError, setImportPasswordError] = useState('')
+  const [importBusy, setImportBusy] = useState(false)
   const [pendingEncryptedFile, setPendingEncryptedFile] = useState<EncryptedSettingsFile | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
   const exportDialogRef = useRef<HTMLDialogElement | null>(null)
   const importDialogRef = useRef<HTMLDialogElement | null>(null)
+  const exportAttemptRef = useRef(0)
+  const importAttemptRef = useRef(0)
 
   useEffect(() => {
     void loadSettings().then(setSettings)
@@ -138,18 +145,27 @@ export default function App() {
   }
 
   const openExportDialog = () => {
+    exportAttemptRef.current += 1
     setExportIncludesSecrets(false)
     setExportPassword('')
+    setExportPasswordConfirm('')
+    setExportBusy(false)
     setExportError('')
     exportDialogRef.current?.showModal()
   }
 
   const handleExportSettings = async () => {
+    const withSecrets = exportIncludesSecrets
+    const attempt = exportAttemptRef.current + 1
+    exportAttemptRef.current = attempt
+    setExportBusy(true)
+    setExportError('')
     try {
       const text = await exportSettingsFile(settings, {
-        includeSensitive: exportIncludesSecrets,
+        includeSensitive: withSecrets,
         password: exportPassword,
       })
+      if (exportAttemptRef.current !== attempt || !exportDialogRef.current?.open) return
       exportDialogRef.current?.close()
       const blob = new Blob([text], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
@@ -161,14 +177,18 @@ export default function App() {
       link.remove()
       URL.revokeObjectURL(url)
       setExportPassword('')
-      setExportError('')
+      setExportPasswordConfirm('')
       setNotice(
-        exportIncludesSecrets
+        withSecrets
           ? '设置已导出为加密文件（含服务密钥与 API 密钥，导入时需要密码）'
           : '设置已导出为 JSON 文件（不含服务密钥与 API 密钥）',
       )
     } catch (error) {
-      setExportError(error instanceof Error ? error.message : '文件生成失败')
+      if (exportAttemptRef.current === attempt && exportDialogRef.current?.open) {
+        setExportError(error instanceof Error ? error.message : '文件生成失败')
+      }
+    } finally {
+      if (exportAttemptRef.current === attempt) setExportBusy(false)
     }
   }
 
@@ -197,9 +217,11 @@ export default function App() {
       assertSettingsFileSize(file.size)
       const opened = openSettingsFile(JSON.parse(await file.text()) as unknown)
       if (opened.kind === 'encrypted') {
+        importAttemptRef.current += 1
         setPendingEncryptedFile(opened.file)
         setImportPassword('')
         setImportPasswordError('')
+        setImportBusy(false)
         importDialogRef.current?.showModal()
         return
       }
@@ -210,19 +232,36 @@ export default function App() {
   }
 
   const handleDecryptImport = async () => {
-    if (!pendingEncryptedFile) return
+    if (!pendingEncryptedFile || importBusy) return
+    const file = pendingEncryptedFile
+    const attempt = importAttemptRef.current + 1
+    importAttemptRef.current = attempt
+    setImportBusy(true)
+    setImportPasswordError('')
     try {
-      const parsed = await decryptSettingsFile(pendingEncryptedFile, importPassword)
+      const parsed = await decryptSettingsFile(file, importPassword)
+      if (importAttemptRef.current !== attempt || !importDialogRef.current?.open) return
       importDialogRef.current?.close()
       setPendingEncryptedFile(null)
-      await applyImportSettings(parsed)
+      try {
+        await applyImportSettings(parsed)
+      } catch (error) {
+        setNotice(`导入失败：${error instanceof Error ? error.message : '设置写入失败'}`)
+      }
     } catch (error) {
-      setImportPasswordError(error instanceof Error ? error.message : '解密失败')
+      if (importAttemptRef.current === attempt && importDialogRef.current?.open) {
+        setImportPasswordError(error instanceof Error ? error.message : '解密失败')
+      }
+    } finally {
+      if (importAttemptRef.current === attempt) setImportBusy(false)
     }
   }
 
   const savedText = savedAt ? `已自动保存 ${new Date(savedAt).toLocaleTimeString('zh-CN')}` : '修改后自动保存'
   const badge = slotsBadge(settings)
+  const passwordTooShort = exportPassword.trim().length < SETTINGS_MIN_PASSWORD_CHARS
+  const passwordsDiffer = exportPassword !== exportPasswordConfirm
+  const showUrlCredentialWarning = !exportIncludesSecrets && hasEmbeddedUrlCredentials(settings)
 
   return (
     <div className="options">
@@ -518,7 +557,17 @@ export default function App() {
         ) : null}
       </div>
 
-      <dialog ref={exportDialogRef} className="dialog" aria-labelledby="export-dialog-title">
+      <dialog
+        ref={exportDialogRef}
+        className="dialog"
+        aria-labelledby="export-dialog-title"
+        onClose={() => {
+          setExportBusy(false)
+          setExportPassword('')
+          setExportPasswordConfirm('')
+          setExportError('')
+        }}
+      >
         <h2 className="dialog-title" id="export-dialog-title">
           导出设置
         </h2>
@@ -529,6 +578,7 @@ export default function App() {
               type="radio"
               name="export-sensitive"
               checked={!exportIncludesSecrets}
+              disabled={exportBusy}
               onChange={() => {
                 setExportIncludesSecrets(false)
                 setExportError('')
@@ -544,6 +594,7 @@ export default function App() {
               type="radio"
               name="export-sensitive"
               checked={exportIncludesSecrets}
+              disabled={exportBusy}
               onChange={() => {
                 setExportIncludesSecrets(true)
                 setExportError('')
@@ -555,22 +606,48 @@ export default function App() {
             </span>
           </label>
         </div>
+        {showUrlCredentialWarning ? (
+          <p className="banner warn">
+            检测到服务地址里可能内嵌了 token 或密钥；选「不含密钥」导出时这些地址会原样写进明文文件。建议改用「包含密钥」加密导出，或先到「服务」里清掉地址中的凭证。
+          </p>
+        ) : null}
         {exportIncludesSecrets ? (
-          <label className="field">
-            <span className="field-label">设置密码</span>
-            <input
-              className="input"
-              type="password"
-              value={exportPassword}
-              autoComplete="new-password"
-              placeholder="导入这个文件时需要输入同一个密码"
-              onChange={(event) => {
-                setExportPassword(event.target.value)
-                setExportError('')
-              }}
-            />
-            <span className="hint">文件会用 AES-256 加密保存；忘记密码就无法恢复密钥。</span>
-          </label>
+          <>
+            <label className="field">
+              <span className="field-label">设置密码</span>
+              <input
+                className="input"
+                type="password"
+                value={exportPassword}
+                autoComplete="new-password"
+                disabled={exportBusy}
+                placeholder="导入这个文件时需要输入同一个密码"
+                onChange={(event) => {
+                  setExportPassword(event.target.value)
+                  setExportError('')
+                }}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">确认密码</span>
+              <input
+                className="input"
+                type="password"
+                value={exportPasswordConfirm}
+                autoComplete="new-password"
+                disabled={exportBusy}
+                placeholder="再输入一次密码"
+                onChange={(event) => {
+                  setExportPasswordConfirm(event.target.value)
+                  setExportError('')
+                }}
+              />
+            </label>
+            <p className="hint">密码至少 {SETTINGS_MIN_PASSWORD_CHARS} 位；文件会用 AES-256 加密保存，忘记密码就无法恢复密钥。</p>
+            {passwordsDiffer && exportPasswordConfirm !== '' ? (
+              <p className="banner error">两次输入的密码不一致</p>
+            ) : null}
+          </>
         ) : null}
         {exportError ? <p className="banner error">{exportError}</p> : null}
         <div className="row">
@@ -582,9 +659,9 @@ export default function App() {
             type="button"
             className="btn primary"
             onClick={() => void handleExportSettings()}
-            disabled={exportIncludesSecrets && exportPassword.trim() === ''}
+            disabled={exportBusy || (exportIncludesSecrets && (passwordTooShort || passwordsDiffer))}
           >
-            导出
+            {exportBusy ? '导出中…' : '导出'}
           </button>
         </div>
       </dialog>
@@ -593,7 +670,12 @@ export default function App() {
         ref={importDialogRef}
         className="dialog"
         aria-labelledby="import-dialog-title"
-        onClose={() => setPendingEncryptedFile(null)}
+        onClose={() => {
+          setPendingEncryptedFile(null)
+          setImportPassword('')
+          setImportPasswordError('')
+          setImportBusy(false)
+        }}
       >
         <h2 className="dialog-title" id="import-dialog-title">
           输入密码
@@ -606,6 +688,7 @@ export default function App() {
             type="password"
             value={importPassword}
             autoComplete="current-password"
+            disabled={importBusy}
             onChange={(event) => {
               setImportPassword(event.target.value)
               setImportPasswordError('')
@@ -622,9 +705,9 @@ export default function App() {
             type="button"
             className="btn primary"
             onClick={() => void handleDecryptImport()}
-            disabled={importPassword.trim() === ''}
+            disabled={importBusy || importPassword.trim() === ''}
           >
-            解密并导入
+            {importBusy ? '解密中…' : '解密并导入'}
           </button>
         </div>
       </dialog>

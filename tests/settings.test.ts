@@ -14,6 +14,7 @@ import {
   decryptSettingsFile,
   defaultServices,
   exportSettingsFile,
+  hasEmbeddedUrlCredentials,
   hasSensitiveSettings,
   normalizeSettings,
   openSettingsFile,
@@ -312,6 +313,12 @@ describe('settings 文件导入导出', () => {
     )
   })
 
+  it('包含密钥导出时密码至少 8 位', async () => {
+    await expect(
+      exportSettingsFile(normalizeSettings({}), { includeSensitive: true, password: '1234567' }),
+    ).rejects.toThrow('密码至少 8 位')
+  })
+
   it('密码错误时拒绝解密', async () => {
     const settings = normalizeSettings({ services: { baidu: { secret: 'sk' } } })
     const opened = openSettingsFile(
@@ -394,9 +401,16 @@ describe('settings 文件导入导出', () => {
   })
 
   it('缺少导出时间时记为 0 并照常收敛设置', () => {
-    const parsed = parseSettingsFile({ settings: { theme: 'dark' } })
+    const parsed = parseSettingsFile({ version: 1, settings: { theme: 'dark' } })
     expect(parsed.exportedAt).toBe(0)
     expect(parsed.settings.theme).toBe('dark')
+  })
+
+  it('明文文件必须带版本号且包含有效设置', () => {
+    expect(() => parseSettingsFile({ settings: { theme: 'dark' } })).toThrow('文件内容不是羽译设置')
+    expect(() => parseSettingsFile({ version: 1, settings: {} })).toThrow('文件里没有有效的设置内容')
+    expect(() => parseSettingsFile({ version: 1, settings: { mystery: 1 } })).toThrow('文件里没有有效的设置内容')
+    expect(parseSettingsFile({ version: 1, settings: { theme: 'dark' } }).settings.theme).toBe('dark')
   })
 
   it('拒绝不是羽译设置的文件', () => {
@@ -407,6 +421,24 @@ describe('settings 文件导入导出', () => {
 
   it('拒绝未知的文件版本', () => {
     expect(() => parseSettingsFile({ version: 9, settings: {} })).toThrow('设置文件版本 9 不支持')
+  })
+})
+
+describe('设置文件里的 URL 凭证检测', () => {
+  it('识别 userinfo 与常见凭证查询参数', () => {
+    expect(hasEmbeddedUrlCredentials(DEFAULT_SETTINGS)).toBe(false)
+    const withUserInfo = normalizeSettings({
+      aiProviders: [{ id: 'a', baseUrl: 'https://user:pass@api.example.com/v1', model: 'm' }],
+    })
+    expect(hasEmbeddedUrlCredentials(withUserInfo)).toBe(true)
+    const withQuery = normalizeSettings({
+      aiProviders: [{ id: 'b', baseUrl: 'https://api.example.com/v1?api-key=secret', model: 'm' }],
+    })
+    expect(hasEmbeddedUrlCredentials(withQuery)).toBe(true)
+    const withEndpoint = normalizeSettings({
+      services: { microsoft: { endpoint: 'https://eastasia.api.cognitive.microsoft.com?token=secret' } },
+    })
+    expect(hasEmbeddedUrlCredentials(withEndpoint)).toBe(true)
   })
 })
 
