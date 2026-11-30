@@ -135,7 +135,7 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 
 ## 7. 数据与存储
 
-全部 `chrome.storage.local`：`settings.v1`（载荷 version 2：`translateEngines` 多选引擎 + `services` 凭证表 + `dictionary` 词典开关/服务/展示项 + `aiProviders`；旧的 `mtEnabled` 与单个 `translateEngine` 在读取时自动迁移）、`history.v1`（最多 200 条，网页翻译不写入）、`cache.v1`（主缓存：TTL 7 天滑动、上限 1000 条、LRU）、`cache.segments.v1`（段缓存：TTL 7 天滑动、上限 3000 条，网页翻译逐段复用）、`dict.v1`（查词缓存：TTL 24 小时滑动、上限 200 条）、`learning.v1`（生词卡片 + 每日复习次数 + 正确次数；卡片量小，暂不迁 IndexedDB）。整份设置另可经「其它 → 备份与迁移」导出：默认不含密钥，是 `{version: 1, exportedAt, settings}` 的明文 JSON；选择包含密钥时必须设置密码，文件改写为 `{version: 2, encrypted: true, kdf: 'PBKDF2-SHA-256', iterations, salt, iv, data}` 的 AES-256-GCM 加密信封（PBKDF2 迭代 210,000 次）。导入只覆盖设置，不动历史 / 生词本 / 缓存，也不搬浏览器级 host 权限；加密文件导入时先输密码解密。
+全部 `chrome.storage.local`：`settings.v1`（载荷 version 2：`translateEngines` 多选引擎 + `services` 凭证表 + `dictionary` 词典开关/服务/展示项 + `aiProviders`；旧的 `mtEnabled` 与单个 `translateEngine` 在读取时自动迁移）、`history.v1`（最多 200 条，网页翻译不写入）、`cache.v1`（主缓存：TTL 7 天滑动、上限 1000 条、LRU）、`cache.segments.v1`（段缓存：TTL 7 天滑动、上限 3000 条，网页翻译逐段复用）、`dict.v1`（查词缓存：TTL 24 小时滑动、上限 200 条）、`learning.v1`（生词卡片 + 每日复习次数 + 正确次数；卡片量小，暂不迁 IndexedDB）。整份设置另可经「其它 → 备份与迁移」导出：默认不含密钥，是 `{version: 1, exportedAt, settings}` 的明文 JSON；选择包含密钥时必须设置密码，文件改写为 `{version: 2, encrypted: true, kdf: 'PBKDF2-SHA-256', iterations, salt, iv, data}` 的 AES-256-GCM 加密信封（PBKDF2 迭代 210,000 次）。导入只覆盖设置，不动历史 / 生词本 / 缓存，也不搬浏览器级 host 权限；加密文件导入时先输密码解密。导入文件超过 2 MB 会在读取前直接拒绝；`normalizeSettings()` 对语言 / 主题 / 页面模式 / 数值字段与 `aiProviders` / `glossary` / `polishChips` / `translateEngines` 做白名单收敛与数量上限（50 / 500 / 50 / 50），坏条目直接丢弃；加密信封的 `salt` / `iv` / `data` 做规范 base64 与长度校验（16 B / 12 B / 24 字符–4 MB），`data` 只在解密时解码一次；导出同样按 2 MB 检查，避免生成无法再导入的备份。
 
 ## 8. 里程碑与状态
 
@@ -152,7 +152,7 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 | M7 词典接口 | ✅ | 单个英文词或 1–4 个汉字走词典（有道 / Free Dictionary API，中英双向），弹窗与气泡展示音标/拼音发音、释义、词形变化、例句与词组；设置页可按内容逐项开关；词典未收录时回退翻译并标注；`pnpm check` 全绿 |
 | UI v1「柔光」 | ✅ | 弹窗、划词气泡、触发图标、页内状态条、设置页统一到 `docs/ui-design.md`；浅色 / 深色两套变量，页面内 Shadow DOM 走主题镜像 |
 | 快捷键编辑 | ✅ | 设置页「其它 → 快捷键」录制、保留组合与重复校验、清除与恢复默认；content 监听 `keydown` 匹配自定义键，SW 只在绑定仍为默认时转发原生 `Alt+T` / `Alt+P`，200ms 去重 |
-| 设置导入导出 | ✅ | 「其它 → 备份与迁移」导出 / 导入整份设置，导出对话框可选「不含密钥」（默认）或「包含密钥」——含密钥导出必须设密码，文件为 AES-256-GCM 加密信封；导入校验信封版本、加密文件先输密码解密、迁移旧载荷、二次确认；只覆盖设置，浏览器级域名授权需重新授权 |
+| 设置导入导出 | ✅ | 「其它 → 备份与迁移」导出 / 导入整份设置，导出对话框可选「不含密钥」（默认）或「包含密钥」——含密钥导出必须设密码，文件为 AES-256-GCM 加密信封；导入校验信封版本、加密文件先输密码解密、迁移旧载荷、二次确认；导入前置校验 2 MB 文件上限、白名单收敛非法字段并限制数组数量；只覆盖设置，浏览器级域名授权需重新授权 |
 
 ## 9. 明确不做（v1）
 

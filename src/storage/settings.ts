@@ -1,5 +1,5 @@
 import { newId, readLocal, writeLocal } from './local'
-import { SMART_TARGET_LANG } from '../core/lang'
+import { LANGUAGES, SMART_TARGET_LANG, TARGET_LANGUAGES } from '../core/lang'
 import type { ShortcutSettings } from '../core/shortcuts'
 import { defaultShortcuts, normalizeShortcuts } from '../core/shortcuts'
 
@@ -86,11 +86,30 @@ export const ENCRYPTED_SETTINGS_FILE_VERSION = 2
 
 export const SETTINGS_KDF_ITERATIONS = 210000
 
+export const SETTINGS_FILE_MAX_BYTES = 2 * 1024 * 1024
+
+export const SETTINGS_MAX_CIPHERTEXT_CHARS = 4 * 1024 * 1024
+
+export const MAX_AI_PROVIDERS = 50
+export const MAX_GLOSSARY_ENTRIES = 500
+export const MAX_POLISH_CHIPS = 50
+export const MAX_TRANSLATE_ENGINES = 50
+
 const SETTINGS_KDF_NAME = 'PBKDF2-SHA-256'
 const SETTINGS_SALT_BYTES = 16
 const SETTINGS_IV_BYTES = 12
 const SETTINGS_MIN_KDF_ITERATIONS = 100000
 const SETTINGS_MAX_KDF_ITERATIONS = 1000000
+const SETTINGS_MIN_CIPHERTEXT_CHARS = 24
+const SETTINGS_MIN_TEMPERATURE = 0
+const SETTINGS_MAX_TEMPERATURE = 2
+const SETTINGS_MIN_CONTEXT_CHARS = 0
+const SETTINGS_MAX_CONTEXT_CHARS = 2000
+const SETTINGS_MIN_HISTORY_LIMIT = 20
+const SETTINGS_MAX_HISTORY_LIMIT = 1000
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
+const SOURCE_LANG_CODES = new Set(LANGUAGES.map((item) => item.code))
+const TARGET_LANG_CODES = new Set(TARGET_LANGUAGES.map((item) => item.code))
 
 export const DEFAULT_TRANSLATE_ENGINE = 'mt:google-free'
 
@@ -168,6 +187,42 @@ function asContextScope(value: unknown): ContextScope {
   return value === 'segment' || value === 'page' ? value : 'section'
 }
 
+function asTheme(value: unknown): ThemeMode {
+  return value === 'auto' || value === 'light' || value === 'dark' ? value : 'auto'
+}
+
+function asSelectionTrigger(value: unknown): SelectionTrigger {
+  return value === 'icon' || value === 'shortcut' || value === 'off' ? value : 'icon'
+}
+
+function asPageMode(value: unknown): PageMode {
+  return value === 'bilingual' || value === 'replace' ? value : 'bilingual'
+}
+
+function asSourceLang(value: unknown): string {
+  const code = asString(value)
+  return SOURCE_LANG_CODES.has(code) ? code : 'auto'
+}
+
+function asTargetLang(value: unknown): string {
+  const code = asString(value)
+  return TARGET_LANG_CODES.has(code) ? code : SMART_TARGET_LANG
+}
+
+function asClampedInteger(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function asTemperature(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0.3
+  return Math.min(SETTINGS_MAX_TEMPERATURE, Math.max(SETTINGS_MIN_TEMPERATURE, value))
+}
+
+function isValidBase64(value: string): boolean {
+  return value.length % 4 === 0 && BASE64_PATTERN.test(value)
+}
+
 function normalizeServices(stored: Record<string, unknown>, legacy: unknown): Record<MtServiceId, MtServiceConfig> {
   const defaults = defaultServices()
   const legacyEnabled = legacy && typeof legacy === 'object' ? (legacy as Record<string, unknown>) : null
@@ -218,14 +273,69 @@ function normalizeTranslateEngines(raw: unknown, legacy: unknown): string[] {
     if (!id || seen.has(id)) continue
     seen.add(id)
     engines.push(id)
+    if (engines.length >= MAX_TRANSLATE_ENGINES) break
   }
   if (engines.length > 0) return engines
   const fallback = asString(legacy).trim()
   return [fallback || DEFAULT_TRANSLATE_ENGINE]
 }
 
+function normalizeAiProviders(raw: unknown): AiProviderConfig[] {
+  if (!Array.isArray(raw)) return []
+  const providers: AiProviderConfig[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    const id = asString(record.id).trim() || newId()
+    if (seen.has(id)) continue
+    seen.add(id)
+    providers.push({
+      id,
+      label: asString(record.label),
+      presetId: asString(record.presetId) || 'custom',
+      baseUrl: asString(record.baseUrl),
+      apiKey: asString(record.apiKey),
+      model: asString(record.model),
+      temperature: asTemperature(record.temperature),
+      reasoningEffort: asReasoningEffort(record.reasoningEffort),
+    })
+    if (providers.length >= MAX_AI_PROVIDERS) break
+  }
+  return providers
+}
+
+function normalizeGlossary(raw: unknown): GlossaryEntry[] {
+  if (!Array.isArray(raw)) return []
+  const entries: GlossaryEntry[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    const source = asString(record.source).trim()
+    const target = asString(record.target).trim()
+    if (!source || !target) continue
+    entries.push({ source, target })
+    if (entries.length >= MAX_GLOSSARY_ENTRIES) break
+  }
+  return entries
+}
+
+function normalizePolishChips(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const chips: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    const id = asString(item).trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    chips.push(id)
+    if (chips.length >= MAX_POLISH_CHIPS) break
+  }
+  return chips
+}
+
 export function normalizeSettings(raw: unknown): Settings {
-  if (!raw || typeof raw !== 'object') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
       ...DEFAULT_SETTINGS,
       translateEngines: [...DEFAULT_SETTINGS.translateEngines],
@@ -243,24 +353,32 @@ export function normalizeSettings(raw: unknown): Settings {
     ...DEFAULT_SETTINGS,
     ...(stored as Partial<Settings>),
     version: 2,
+    sourceLang: asSourceLang(stored.sourceLang),
+    targetLang: asTargetLang(stored.targetLang),
+    theme: asTheme(stored.theme),
+    selectionTrigger: asSelectionTrigger(stored.selectionTrigger),
+    selectionContextChars: asClampedInteger(
+      stored.selectionContextChars,
+      SETTINGS_MIN_CONTEXT_CHARS,
+      SETTINGS_MAX_CONTEXT_CHARS,
+      DEFAULT_SETTINGS.selectionContextChars,
+    ),
     selectionContextScope: asContextScope(stored.selectionContextScope),
+    pageMode: asPageMode(stored.pageMode),
+    historyEnabled: asBoolean(stored.historyEnabled, DEFAULT_SETTINGS.historyEnabled),
+    historyLimit: asClampedInteger(
+      stored.historyLimit,
+      SETTINGS_MIN_HISTORY_LIMIT,
+      SETTINGS_MAX_HISTORY_LIMIT,
+      DEFAULT_SETTINGS.historyLimit,
+    ),
+    pageEngine: asString(stored.pageEngine),
     translateEngines: normalizeTranslateEngines(stored.translateEngines, stored.translateEngine),
     services: normalizeServices(servicesRaw, stored.mtEnabled),
     dictionary: normalizeDictionary(stored.dictionary),
-    aiProviders: Array.isArray(stored.aiProviders)
-      ? (stored.aiProviders as AiProviderConfig[]).map((provider) => ({
-          id: asString(provider.id) || newId(),
-          label: asString(provider.label),
-          presetId: asString(provider.presetId) || 'custom',
-          baseUrl: asString(provider.baseUrl),
-          apiKey: asString(provider.apiKey),
-          model: asString(provider.model),
-          temperature: typeof provider.temperature === 'number' ? provider.temperature : 0.3,
-          reasoningEffort: asReasoningEffort(provider.reasoningEffort),
-        }))
-      : [],
-    glossary: Array.isArray(stored.glossary) ? (stored.glossary as GlossaryEntry[]) : [],
-    polishChips: Array.isArray(stored.polishChips) ? (stored.polishChips as string[]) : [],
+    aiProviders: normalizeAiProviders(stored.aiProviders),
+    glossary: normalizeGlossary(stored.glossary),
+    polishChips: normalizePolishChips(stored.polishChips),
     polishDirection: asString(stored.polishDirection),
     shortcuts: normalizeShortcuts(stored.shortcuts),
     checkEngine: asString(stored.checkEngine),
@@ -367,10 +485,16 @@ export async function exportSettingsFile(
 ): Promise<string> {
   const includeSensitive = options.includeSensitive === true
   const payload = buildSettingsFile(settings, includeSensitive, now)
-  if (!includeSensitive) return JSON.stringify(payload, null, 2)
+  if (!includeSensitive) {
+    const text = JSON.stringify(payload, null, 2)
+    assertSettingsFileSize(new TextEncoder().encode(text).byteLength)
+    return text
+  }
   const password = options.password ?? ''
   if (password.trim() === '') throw new Error('导出密钥需要先设置密码')
-  return JSON.stringify(await encryptSettingsFile(payload, password), null, 2)
+  const text = JSON.stringify(await encryptSettingsFile(payload, password), null, 2)
+  assertSettingsFileSize(new TextEncoder().encode(text).byteLength)
+  return text
 }
 
 export function parseSettingsFile(raw: unknown): ParsedSettingsFile {
@@ -388,6 +512,12 @@ export function parseSettingsFile(raw: unknown): ParsedSettingsFile {
   return {
     settings: normalizeSettings(stored),
     exportedAt: typeof payload.exportedAt === 'number' ? payload.exportedAt : 0,
+  }
+}
+
+export function assertSettingsFileSize(bytes: number): void {
+  if (bytes > SETTINGS_FILE_MAX_BYTES) {
+    throw new Error(`设置文件不能超过 ${SETTINGS_FILE_MAX_BYTES / (1024 * 1024)} MB`)
   }
 }
 
@@ -464,13 +594,17 @@ function readEncryptedSettingsFile(payload: Record<string, unknown>): EncryptedS
   if (!salt || !iv || !data) {
     throw new Error('加密数据不完整')
   }
-  try {
-    if (base64ToBytes(salt).length !== SETTINGS_SALT_BYTES || base64ToBytes(iv).length !== SETTINGS_IV_BYTES) {
-      throw new Error('加密参数不合法')
-    }
-    base64ToBytes(data)
-  } catch {
+  if (!isValidBase64(salt) || !isValidBase64(iv) || !isValidBase64(data)) {
     throw new Error('加密参数不合法')
+  }
+  if (base64ToBytes(salt).length !== SETTINGS_SALT_BYTES || base64ToBytes(iv).length !== SETTINGS_IV_BYTES) {
+    throw new Error('加密参数不合法')
+  }
+  if (data.length < SETTINGS_MIN_CIPHERTEXT_CHARS) {
+    throw new Error('加密数据不完整')
+  }
+  if (data.length > SETTINGS_MAX_CIPHERTEXT_CHARS) {
+    throw new Error('加密数据过大')
   }
   return {
     version: ENCRYPTED_SETTINGS_FILE_VERSION,

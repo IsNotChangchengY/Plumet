@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react'
 import type { EncryptedSettingsFile, ParsedSettingsFile, Settings } from '../storage/settings'
 import {
   DEFAULT_SETTINGS,
+  assertSettingsFileSize,
   decryptSettingsFile,
   exportSettingsFile,
   hasSensitiveSettings,
@@ -193,6 +194,7 @@ export default function App() {
     event.target.value = ''
     if (!file) return
     try {
+      assertSettingsFileSize(file.size)
       const opened = openSettingsFile(JSON.parse(await file.text()) as unknown)
       if (opened.kind === 'encrypted') {
         setPendingEncryptedFile(opened.file)

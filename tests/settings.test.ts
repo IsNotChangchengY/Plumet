@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SETTINGS,
   ENCRYPTED_SETTINGS_FILE_VERSION,
+  MAX_AI_PROVIDERS,
+  MAX_GLOSSARY_ENTRIES,
+  MAX_POLISH_CHIPS,
+  MAX_TRANSLATE_ENGINES,
+  SETTINGS_FILE_MAX_BYTES,
   SETTINGS_FILE_VERSION,
   SETTINGS_KDF_ITERATIONS,
+  SETTINGS_MAX_CIPHERTEXT_CHARS,
+  assertSettingsFileSize,
   decryptSettingsFile,
   defaultServices,
   exportSettingsFile,
@@ -98,6 +105,119 @@ describe('normalizeSettings', () => {
     expect(DEFAULT_SETTINGS.services.baidu.appId).toBe('')
     expect(defaultServices().baidu.appId).toBe('')
   })
+
+  it('数组不是合法设置对象，回退默认值', () => {
+    expect(normalizeSettings([1, 2])).toEqual(normalizeSettings(undefined))
+  })
+
+  it('aiProviders 的坏条目被丢弃、重复 id 去重', () => {
+    const settings = normalizeSettings({
+      aiProviders: [
+        null,
+        'not-a-provider',
+        42,
+        [],
+        { id: 'same', label: 'A', baseUrl: 'https://a', model: 'm' },
+        { id: 'same', label: 'B', baseUrl: 'https://b', model: 'm' },
+      ],
+    })
+    expect(settings.aiProviders).toHaveLength(1)
+    expect(settings.aiProviders[0]).toMatchObject({ id: 'same', label: 'A', baseUrl: 'https://a' })
+  })
+
+  it('AI 服务的温度收敛到 0–2', () => {
+    const settings = normalizeSettings({
+      aiProviders: [
+        { id: 'a', temperature: 9, baseUrl: 'https://a', model: 'm' },
+        { id: 'b', temperature: -3, baseUrl: 'https://b', model: 'm' },
+        { id: 'c', temperature: 'hot', baseUrl: 'https://c', model: 'm' },
+      ],
+    })
+    expect(settings.aiProviders.map((provider) => provider.temperature)).toEqual([2, 0, 0.3])
+  })
+
+  it('glossary 与 polishChips 只保留合法条目', () => {
+    const settings = normalizeSettings({
+      glossary: [
+        null,
+        'x',
+        { source: ' 羽译 ', target: ' Plumet ' },
+        { source: 1, target: 'x' },
+        { source: 'ok', target: '' },
+      ],
+      polishChips: ['natural', 42, '', ' natural ', null],
+    })
+    expect(settings.glossary).toEqual([{ source: '羽译', target: 'Plumet' }])
+    expect(settings.polishChips).toEqual(['natural'])
+  })
+
+  it('枚举、数值与语言字段按白名单收敛', () => {
+    const bad = normalizeSettings({
+      sourceLang: 'xx',
+      targetLang: null,
+      theme: 'neon',
+      selectionTrigger: 'drag',
+      selectionContextChars: 9999,
+      selectionContextScope: 'nope',
+      pageMode: 'side',
+      historyEnabled: 'yes',
+      historyLimit: -5,
+      pageEngine: 42,
+    })
+    expect(bad.sourceLang).toBe('auto')
+    expect(bad.targetLang).toBe(DEFAULT_SETTINGS.targetLang)
+    expect(bad.theme).toBe('auto')
+    expect(bad.selectionTrigger).toBe('icon')
+    expect(bad.selectionContextChars).toBe(2000)
+    expect(bad.selectionContextScope).toBe('section')
+    expect(bad.pageMode).toBe('bilingual')
+    expect(bad.historyEnabled).toBe(true)
+    expect(bad.historyLimit).toBe(20)
+    expect(bad.pageEngine).toBe('')
+
+    const good = normalizeSettings({
+      sourceLang: 'en',
+      targetLang: 'ja',
+      theme: 'dark',
+      selectionTrigger: 'shortcut',
+      selectionContextChars: 900,
+      selectionContextScope: 'page',
+      pageMode: 'replace',
+      historyEnabled: false,
+      historyLimit: 50,
+      pageEngine: 'mt:baidu',
+    })
+    expect(good.sourceLang).toBe('en')
+    expect(good.targetLang).toBe('ja')
+    expect(good.theme).toBe('dark')
+    expect(good.selectionTrigger).toBe('shortcut')
+    expect(good.selectionContextChars).toBe(900)
+    expect(good.selectionContextScope).toBe('page')
+    expect(good.pageMode).toBe('replace')
+    expect(good.historyEnabled).toBe(false)
+    expect(good.historyLimit).toBe(50)
+    expect(good.pageEngine).toBe('mt:baidu')
+  })
+
+  it('数组字段有数量上限', () => {
+    const settings = normalizeSettings({
+      aiProviders: Array.from({ length: MAX_AI_PROVIDERS + 5 }, (_, index) => ({
+        id: `p${index}`,
+        baseUrl: 'https://a',
+        model: 'm',
+      })),
+      glossary: Array.from({ length: MAX_GLOSSARY_ENTRIES + 5 }, (_, index) => ({
+        source: `s${index}`,
+        target: `t${index}`,
+      })),
+      polishChips: Array.from({ length: MAX_POLISH_CHIPS + 5 }, (_, index) => `chip-${index}`),
+      translateEngines: Array.from({ length: MAX_TRANSLATE_ENGINES + 5 }, (_, index) => `mt:engine-${index}`),
+    })
+    expect(settings.aiProviders).toHaveLength(MAX_AI_PROVIDERS)
+    expect(settings.glossary).toHaveLength(MAX_GLOSSARY_ENTRIES)
+    expect(settings.polishChips).toHaveLength(MAX_POLISH_CHIPS)
+    expect(settings.translateEngines).toHaveLength(MAX_TRANSLATE_ENGINES)
+  })
 })
 
 describe('settings 文件导入导出', () => {
@@ -180,6 +300,11 @@ describe('settings 文件导入导出', () => {
     expect(typeof raw.data).toBe('string')
   })
 
+  it('导出体积超过上限时拒绝，避免生成无法导入的备份', async () => {
+    const settings = normalizeSettings({ polishDirection: 'x'.repeat(SETTINGS_FILE_MAX_BYTES) })
+    await expect(exportSettingsFile(settings)).rejects.toThrow('设置文件不能超过 2 MB')
+  })
+
   it('包含密钥但没有密码时拒绝导出', async () => {
     const settings = normalizeSettings({ services: { baidu: { secret: 'sk' } } })
     await expect(exportSettingsFile(settings, { includeSensitive: true })).rejects.toThrow(
@@ -206,6 +331,20 @@ describe('settings 文件导入导出', () => {
     expect(opened.file.settings.services.baidu.secret).toBe('')
   })
 
+  it('拒绝损坏或超大的加密数据', async () => {
+    const settings = normalizeSettings({ services: { baidu: { secret: 'sk' } } })
+    const raw = JSON.parse(
+      await exportSettingsFile(settings, { includeSensitive: true, password: 'yuyi-pass' }),
+    ) as Record<string, unknown>
+    expect(() => openSettingsFile({ ...raw, data: 'AAAA' })).toThrow('加密数据不完整')
+    expect(() => openSettingsFile({ ...raw, data: '!!!' })).toThrow('加密参数不合法')
+    expect(() => openSettingsFile({ ...raw, salt: 'AAAA' })).toThrow('加密参数不合法')
+    expect(() => openSettingsFile({ ...raw, iv: 'AAAA' })).toThrow('加密参数不合法')
+    expect(() => openSettingsFile({ ...raw, data: 'A'.repeat(SETTINGS_MAX_CIPHERTEXT_CHARS + 4) })).toThrow(
+      '加密数据过大',
+    )
+  })
+
   it('拒绝非法加密参数', () => {
     const envelope = {
       version: ENCRYPTED_SETTINGS_FILE_VERSION,
@@ -225,6 +364,22 @@ describe('settings 文件导入导出', () => {
     const services = defaultServices()
     services.microsoft.key = 'mk'
     expect(hasSensitiveSettings({ ...DEFAULT_SETTINGS, services })).toBe(true)
+  })
+
+  it('导入文件里的坏数组条目会被收敛而不是抛错', () => {
+    const parsed = parseSettingsFile({
+      version: 1,
+      settings: {
+        aiProviders: [null],
+        glossary: [null],
+        polishChips: [{}, 'natural'],
+        translateEngines: [null, 'mt:baidu'],
+      },
+    })
+    expect(parsed.settings.aiProviders).toEqual([])
+    expect(parsed.settings.glossary).toEqual([])
+    expect(parsed.settings.polishChips).toEqual(['natural'])
+    expect(parsed.settings.translateEngines).toEqual(['mt:baidu'])
   })
 
   it('导入旧版设置载荷时照常迁移', () => {
@@ -252,5 +407,13 @@ describe('settings 文件导入导出', () => {
 
   it('拒绝未知的文件版本', () => {
     expect(() => parseSettingsFile({ version: 9, settings: {} })).toThrow('设置文件版本 9 不支持')
+  })
+})
+
+describe('settings 文件大小限制', () => {
+  it('超过上限的文件被拒绝，未超过的放行', () => {
+    expect(() => assertSettingsFileSize(0)).not.toThrow()
+    expect(() => assertSettingsFileSize(SETTINGS_FILE_MAX_BYTES)).not.toThrow()
+    expect(() => assertSettingsFileSize(SETTINGS_FILE_MAX_BYTES + 1)).toThrow('设置文件不能超过 2 MB')
   })
 })
