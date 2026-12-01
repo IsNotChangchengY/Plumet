@@ -21,7 +21,7 @@
 ## 1. 环境
 
 - Node.js >= 22.12，用 pnpm（仓库有 `pnpm-lock.yaml`）。
-- Chromium >= 121（Edge 与 Chrome 都可加载验收，本机装了 Edge 157 与 Chrome 158）或 Firefox >= 140（同一份 `public/manifest.json`；本机未装 Firefox，真机冒烟待验证）。入口与按钮文案的差异见 AGENTS.md 第 4 节与 [docs/guide/01-加载与调试.md](docs/guide/01-加载与调试.md)。Safari 未适配。
+- Chromium >= 121（Edge 与 Chrome 都可加载验收，本机装了 Edge 157 与 Chrome 158）或 Firefox >= 140（同一份 `public/manifest.json`，同样可加载验收）。入口与按钮文案的差异见 AGENTS.md 第 4 节与 [docs/guide/01-加载与调试.md](docs/guide/01-加载与调试.md)。Safari 未适配。
 - 不需要后端：扩展只调用你自己配置的服务商（含免 Key 的免费通道）。
 - 本机 PowerShell 5.1 读写 UTF-8 中文文件默认走 GBK，会乱码甚至损坏：改 `.md` / `.ts` 用编辑器或 Node，不要用 `Get-Content -Raw` + `Set-Content` 整篇重写（更多实测见 AGENTS.md 第 9 节）。
 

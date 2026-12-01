@@ -1,6 +1,6 @@
 # 羽译 设计大纲
 
-> 状态：M0–M7 全部实现；Chromium MV3 与 Firefox 140+ 同一份代码（真机 Firefox 冒烟待验证）。本文件是产品与技术的总纲；工程约定见根目录 `AGENTS.md`，服务商对接细节见 `providers.md`。维护与同步规则见 [README.md](README.md)。
+> 状态：M0–M7 全部实现；Chromium MV3 与 Firefox 140+ 同一份代码。本文件是产品与技术的总纲；工程约定见根目录 `AGENTS.md`，服务商对接细节见 `providers.md`。维护与同步规则见 [README.md](README.md)。
 
 ## 1. 定位
 
@@ -85,7 +85,7 @@
 - 约束：MV3 的 `chrome.commands` 只有 `getAll()`，没有 `update()`（那是 Firefox 的能力），扩展改不了 manifest 里的原生快捷键，所以 `Alt+T` / `Alt+P` 只能作为默认值。
 - 混合方案：设置页只改 `settings.shortcuts` 的两个绑定（`{code, alt, ctrl, shift, meta}`，`null` 表示未设置）；背景脚本收到 `chrome.commands.onCommand` 后先 `loadSettings()`，只有该动作仍是默认绑定才转发给标签页，改过的动作交给 content script 的 `keydown`（capture）匹配执行。两条路径可能同时命中，content 用 200ms 的 `lastAction` 去重。
 - 录入规则（`src/core/shortcuts.ts`）：必须带 Ctrl 或 Alt；Win / Command 键、裸键、浏览器保留组合（`Ctrl+T` / `Ctrl+W` / `Alt+F4` / `Ctrl+Shift+N` 等）拒绝并给出中文原因；两个动作撞键时优先保「翻译选中内容」；`normalizeShortcuts()` 读入时把非法值与坏数据回退默认。
-- 限制：自定义键只在网页有焦点时生效（地址栏、开发者工具、扩展弹窗里不触发）；站点自己更早的 capture 监听或 `preventDefault` 会抢走按键；`page` 动作只认顶层帧，iframe 里按无效；在 `edge://extensions/shortcuts`（Chrome 为 `chrome://extensions/shortcuts`）改的原生键设置页看不到（待验证）。Firefox 上 `Alt+T` / `Alt+P` 可能被菜单栏助记键（Tools / Page）抢走（待验证），被抢就让用户改用自定义键——content 的 `keydown` 路径不依赖 manifest。
+- 限制：自定义键只在网页有焦点时生效（地址栏、开发者工具、扩展弹窗里不触发）；站点自己更早的 capture 监听或 `preventDefault` 会抢走按键；`page` 动作只认顶层帧，iframe 里按无效；在 `edge://extensions/shortcuts`（Chrome 为 `chrome://extensions/shortcuts`）改的原生键设置页看不到（待验证）。Firefox 上 `Alt+T` / `Alt+P` 可能被菜单栏助记键（Tools / Page）抢走，被抢就让用户改用自定义键——content 的 `keydown` 路径不依赖 manifest。
 
 ## 3. 荧光笔标注规范（M2 的核心）
 
@@ -153,7 +153,7 @@ Mark = { kind: 'equal'|'del'|'ins'|'warn', text, issueId?, severity?, state? }
 | M7 词典接口 | ✅ | 单个英文词或 1–4 个汉字走词典（有道 / Free Dictionary API，中英双向），弹窗与气泡展示音标/拼音发音、释义、词形变化、例句与词组；设置页可按内容逐项开关；词典未收录时回退翻译并标注；`pnpm check` 全绿 |
 | UI v1「柔光」 | ✅ | 弹窗、划词气泡、触发图标、页内状态条、设置页统一到 `docs/ui-design.md`；浅色 / 深色两套变量，页面内 Shadow DOM 走主题镜像 |
 | 快捷键编辑 | ✅ | 设置页「其它 → 快捷键」录制、保留组合与重复校验、清除与恢复默认；content 监听 `keydown` 匹配自定义键，背景脚本只在绑定仍为默认时转发原生 `Alt+T` / `Alt+P`，200ms 去重 |
-| Firefox 兼容 | ✅（真机待验证） | 同一份 manifest 在 Chromium ≥ 121（Service Worker）与 Firefox 140+（事件页）都能加载；业务代码的扩展 API 调用经 `src/core/webext.ts` 适配；`web-ext lint` 0 errors；本机未装 Firefox，真机冒烟待验证 |
+| Firefox 兼容 | ✅ | 同一份 manifest 在 Chromium ≥ 121（Service Worker）与 Firefox 140+（事件页）都能加载；业务代码的扩展 API 调用经 `src/core/webext.ts` 适配；`web-ext lint` 0 errors；已在 Firefox 真机验收 |
 | 设置导入导出 | ✅ | 「其它 → 备份与迁移」导出 / 导入整份设置，导出对话框可选「不含密钥」（默认）或「包含密钥」——含密钥导出必须设密码，文件为 AES-256-GCM 加密信封；导入校验信封版本、加密文件先输密码解密、迁移旧载荷、二次确认；导入前置校验 2 MB 文件上限、白名单收敛非法字段并限制数组数量；密码至少 8 位二次确认、明文文件身份校验、非敏感导出的 URL 凭证提醒；只覆盖设置，浏览器级域名授权需重新授权 |
 
 ## 9. 明确不做（v1）

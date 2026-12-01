@@ -92,7 +92,7 @@ pnpm build
 
 - Edge：地址栏输入 `edge://extensions` → 左下角「开发人员模式」→「加载解压缩的扩展」→ 选择 **`dist`** 目录。
 - Chrome：地址栏输入 `chrome://extensions` → 右上角「开发者模式」→「加载已解压的扩展程序」→ 选择同一个 **`dist`** 目录。
-- Firefox（140+，本机未装 Firefox、步骤待验证）：地址栏输入 `about:debugging#/runtime/this-firefox` → 「临时载入附加组件」→ 选择 **`dist/manifest.json`**（选文件，不是文件夹）。Firefox 重启后临时扩展失效，需要重新临时载入；改完代码在 `about:debugging` 里点「重新载入」。
+- Firefox：地址栏输入 `about:debugging#/runtime/this-firefox` → 「临时载入附加组件」→ 选择 **`dist/manifest.json`**。
 
 加载成功后点工具栏的「羽 en」图标（没看到就点浏览器右上角的拼图按钮固定），图标下方弹出翻译窗口；输入一句英文按 `Enter`，应看到译文。
 

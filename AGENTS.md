@@ -7,7 +7,7 @@
 ## 1. 项目是什么
 
 浏览器翻译扩展「羽译」：翻译、语法检查、润色、生词学习一条线。AI 负责语境与表达，传统机器翻译负责快和便宜。
-目标平台：Chromium MV3 ≥ 121（本机装了 Edge 157 与 Chrome 158.0.8127.37，两家都可加载验收）与 Firefox ≥ 140（同一份 manifest 用 `background.scripts` + `browser_specific_settings.gecko` 跑事件页；本机没装 Firefox，真机冒烟待验证）。`public/manifest.json` 的 `minimum_chrome_version` 是 121，`gecko.strict_min_version` 是 140.0。
+目标平台：Chromium MV3 ≥ 121 与 Firefox ≥ 140（同一份 manifest 用 `background.scripts` + `browser_specific_settings.gecko` 跑事件页；本机的 Edge 157、Chrome 158.0.8127.37 与 Firefox 均已加载验收）。`public/manifest.json` 的 `minimum_chrome_version` 是 121，`gecko.strict_min_version` 是 140.0。
 
 ## 2. 技术栈（不要随意换）
 
@@ -46,11 +46,11 @@ $env:NODE_OPTIONS='--use-system-ca'; $env:YUYI_LIVE='1'; pnpm vitest run tests/l
 2. 加载（Edge 与 Chrome 流程相同，入口位置与按钮文案不同）：
    - Edge：打开 `edge://extensions` → 左下角「开发人员模式」→「加载解压缩的扩展」→ 选项目根下的 `dist/` 目录
    - Chrome：打开 `chrome://extensions` → 右上角「开发者模式」→「加载已解压的扩展程序」→ 选同一个 `dist/` 目录
-   - Firefox（140+，本机未装、流程待验证）：打开 `about:debugging#/runtime/this-firefox` → 「临时载入附加组件」→ 选 `dist/manifest.json`；重启 Firefox 即失效，改完代码点「重新载入」
+   - Firefox（140+）：打开 `about:debugging#/runtime/this-firefox` → 「临时载入附加组件」→ 选 `dist/manifest.json`；重启 Firefox 即失效，改完代码点「重新载入」
 3. 点工具栏的「羽 en」图标 → 图标下方弹出翻译窗口（`action.default_popup` → `src/popup/`）；图标没出现就点工具栏的拼图按钮固定
 4. 后台日志：Chromium 扩展卡片上的「Service Worker」→「检查」；Firefox 在 `about:debugging` 的附加组件条目上点「检查」打开后台脚本的 Console
 5. 改了代码：`pnpm build` → 回扩展页点该扩展的刷新按钮（Firefox 为「重新载入」）→ 打开的弹窗关掉重开；已打开的网页也要刷新（旧 content script 已失效）
-6. Firefox 冒烟（本机未装，待验证）：确认安装/临时载入时的数据同意、弹窗、划词、网页翻译、设置、生词本都正常；重点看 `Alt+T` / `Alt+P` 是否被菜单栏抢走、流式任务超过 30 秒是否被事件页卸载。
+6. Firefox：确认安装/临时载入时的数据同意、弹窗、划词、网页翻译、设置、生词本都正常；重点看 `Alt+T` / `Alt+P` 是否被菜单栏抢走、流式任务超过 30 秒是否被事件页卸载。
 
 ## 5. 目录结构
 
@@ -137,7 +137,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 - **SW 约 30 秒空闲会被回收**：长流式请求期间 Port 会保活；界面重开后靠 `history.v1` 恢复，不依赖 SW 内存。
 - **Firefox 用事件页、不用 Service Worker**：Firefox 不支持 `background.service_worker`（bug 1573659），只认 `background.scripts`；`public/manifest.json` 同时写两个键，Chrome ≥ 121 忽略 `scripts`、Firefox 忽略 `service_worker`（`web-ext lint` 会对 `service_worker` 报 BACKGROUND_SERVICE_WORKER_IGNORED 警告，另有 Firefox for Android 142 之前不识别 `data_collection_permissions` 的提示，均属预期）。Firefox 事件页约 30 秒空闲卸载（`extensions.background.idle.timeout` 默认 30000ms），**打开的 Port 不能保活**；流式任务期间靠 `jobs.ts` 的 20 秒扩展 API 调用续命，否则长请求会被腰斩。
 - **Firefox 的 `chrome.*` 是回调风格、不返回 Promise**：`await chrome.storage.local.get()` 在 Firefox 拿到 `undefined`；适配层优先 `browser.*`（原生 Promise），Chrome 121–147 只有 `chrome.*` 但已 Promise 化。`contextMenus` 在 Firefox 是 `menus`（`contextMenus` 是同义别名），`removeAll()` 在 `browser` 下返回 Promise、在 `chrome` 下走回调，统一由 `clearMenus()` 处理。
-- **Firefox 上 `Alt+T` / `Alt+P` 可能被菜单助记键抢走（待验证）**：Firefox 菜单栏 Tools 的 accesskey 是 Alt+T、Page 是 Alt+P。manifest 的 `suggested_key` 能通过 Firefox 的快捷键校验（Alt + 单字母合法），但真机按键是否被菜单截胡未实测；被抢就让用户去设置页改自定义键（content 的 keydown 路径不依赖 manifest）。本机未装 Firefox，真机冒烟待验证。
+- **Firefox 上 `Alt+T` / `Alt+P` 可能被菜单助记键抢走**：Firefox 菜单栏 Tools 的 accesskey 是 Alt+T、Page 是 Alt+P，manifest 的 `suggested_key` 能通过 Firefox 的快捷键校验（Alt + 单字母合法）；按键被菜单截胡时让用户去设置页改自定义键（content 的 keydown 路径不依赖 manifest）。
 - **Firefox MV3 签名与数据同意**：`browser_specific_settings.gecko.id` 是必需项（AMO 不分配 id），`strict_min_version` 写 `140.0`；`data_collection_permissions.required` 必须声明实际外发数据——羽译把选中文字 / 网页正文 / 页面标题与 URL 发给用户配置的翻译与 AI 服务，因此填 `websiteContent` + `browsingActivity`，没有可选项所以不写 `optional`。`minimum_chrome_version` 只对 Chromium 生效，Firefox 会忽略不认识的 manifest 键。
 - **Vite 8（Rolldown）的 `manualChunks` 只接受函数**，对象写法会构建失败。
 - **本地网络是 MITM 代理**：Node 直接 fetch 谷歌等域名会报 `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`；跑联网测试要 `NODE_OPTIONS=--use-system-ca`（浏览器用 Windows 证书库，不受影响）。偶发 502/504 重试即可。
@@ -232,7 +232,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 完整清单由机器执行；人类贡献者的最小冒烟集见 `CONTRIBUTING.md` 第 7 节，两边冲突时以本清单为准。
 
 1. `pnpm check` 全绿（类型 + 单测 + 构建 + verify + docs:check）
-2. 在 Edge / Chrome / Firefox（140+，待验证）里重新加载扩展
+2. 在 Edge / Chrome / Firefox（140+）里重新加载扩展
 3. 弹窗：点图标 → 光标已在输入框 → 输入一句英文 → `Enter` → 出中文；再输入一句中文 → `Enter` → 出英文（默认目标语言「智能」）；在引擎多选里勾两个引擎（结果卡按勾选顺序排列；拖动第一位的把手或聚焦后按 ↑ / ↓ 换序，重开菜单顺序与「主引擎」标记都还在，再翻同一句时结果卡顺序跟着变，查一个单词仍只出词典卡）；点「历史」再切回「翻译」，光标回到输入框；点到别处关掉弹窗再打开，切到「历史」tab 能找回刚才的结果；再输入一个单词（如 `hello`）→ 结果显示词典卡（音标与发音、中文释义、英英释义、词形变化），点音节按钮能出声；翻译后点「复制」→ 按钮短暂显示「已复制」；点输入框右上角 × → 输入、结果与收藏/复制态一起清空并回到空态；点页脚分体按钮右侧箭头 → 向上弹出「网页翻译设置」菜单，点「覆盖原文」后菜单关闭、勾选改到「覆盖原文」，再点菜单外空白处关闭；输入一个中文词（如 `苹果`）→ 词典卡标题变「英文释义」、拼音可点发音、正文是 apple；输入一个词典没有的人名或自造词 → 自动改用翻译并在结果里标「词典未收录，已改用翻译」（勾两个引擎时应同时出两张结果卡）
 4. 检查：弹窗输入框粘一段有拼写/语法错误的英文 → 点框内右下角「检查」→ 错误处红底划掉、黄色表示警告、绿色给改法；点「忽略」变灰；「终稿」里的替换正确
 5. 润色：在引擎选择下的设置条里展开「润色方向」勾「更诗意」并写一句自定义要求 → 点「润色」→ 合并视图里删除是红色划线、新增是绿底；「纯净稿」可复制；「再来一版」能重跑
@@ -250,4 +250,4 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 
 ## 11. 路线图状态
 
-已完成：M0–M7（骨架、服务商层 + 设置页、检查 / 润色、划词、网页翻译、学习 + 打包、多服务 + 设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑、设置导入导出、Firefox 140+ 兼容（代码与 addons-linter 已过，真机冒烟待验证）。各里程碑的范围与验收、后续计划见 `docs/design.md` 的「里程碑与状态」表（本文只留这份摘要）。
+已完成：M0–M7（骨架、服务商层 + 设置页、检查 / 润色、划词、网页翻译、学习 + 打包、多服务 + 设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑、设置导入导出、Firefox 140+ 兼容（代码、addons-linter 与 Firefox 真机验收均已通过）。各里程碑的范围与验收、后续计划见 `docs/design.md` 的「里程碑与状态」表（本文只留这份摘要）。
