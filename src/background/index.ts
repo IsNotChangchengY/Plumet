@@ -1,5 +1,4 @@
 import { YUYI_PORT } from '../core/messaging'
-import type { JobRequest } from '../core/messaging'
 import { isDefaultShortcut } from '../core/shortcuts'
 import { clearMenus, ext, menusApi } from '../core/webext'
 import { loadSettings } from '../storage/settings'
@@ -69,7 +68,7 @@ if (api) {
   api.runtime.onConnect.addListener((port) => {
     if (port.name !== YUYI_PORT) return
     port.onMessage.addListener((message: unknown) => {
-      handleJobMessage(port, message as JobRequest)
+      handleJobMessage(port, message)
     })
     port.onDisconnect.addListener(() => {
       removePort(port)

@@ -18,11 +18,11 @@ import type {
   CheckJobResult,
   DictJobRequest,
   JobEvent,
-  JobRequest,
   PolishJobRequest,
   TestJobRequest,
   TranslateJobRequest,
 } from '../core/messaging'
+import { isJobRequest } from '../core/messaging'
 import { loadSettings, primaryTranslateEngine } from '../storage/settings'
 import type { Settings } from '../storage/settings'
 import { addHistory } from '../storage/history'
@@ -32,16 +32,22 @@ type Job = {
   ports: Set<chrome.runtime.Port>
 }
 
+type HistoryInput = Parameters<typeof addHistory>[0]
+
 const jobs = new Map<string, Job>()
 
 const KEEP_ALIVE_MS = 20_000
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null
 
 function pingKeepAlive(): void {
-  const api = ext()
-  if (!api) return
-  const pending = api.runtime.getPlatformInfo() as unknown as Promise<unknown> | undefined
-  if (pending && typeof pending.catch === 'function') void pending.catch(() => undefined)
+  try {
+    const api = ext()
+    if (!api) return
+    const pending = api.runtime.getPlatformInfo() as unknown as Promise<unknown> | undefined
+    if (pending && typeof pending.catch === 'function') void pending.catch(() => undefined)
+  } catch {
+    return
+  }
 }
 
 function ensureKeepAlive(): void {
@@ -93,6 +99,14 @@ function resolveEngineIds(request: TranslateJobRequest, settings: Settings): str
   if (ids.length > 0) return ids
   const legacy = request.engineId?.trim()
   return [legacy || primaryTranslateEngine(settings)]
+}
+
+async function recordHistory(entry: HistoryInput): Promise<void> {
+  try {
+    await addHistory(entry)
+  } catch {
+    return
+  }
 }
 
 async function translateAndReport(
@@ -174,7 +188,7 @@ async function translateAndReport(
   })
 
   if (!request.silent) {
-    await addHistory({
+    await recordHistory({
       mode: 'translate',
       sourceText: request.segments.join('\n\n'),
       resultText: primary.result.segments.join('\n\n'),
@@ -220,7 +234,7 @@ async function runDict(request: DictJobRequest, job: Job): Promise<void> {
             },
           })
           if (!request.silent) {
-            await addHistory({
+            await recordHistory({
               mode: 'translate',
               sourceText: lookup.entry.word || request.word,
               resultText: entryText(lookup.entry),
@@ -312,7 +326,7 @@ async function runCheck(request: CheckJobRequest, job: Job): Promise<void> {
     sendTo(job, { kind: 'progress', requestId: request.requestId, done: chunks.length, total: chunks.length })
     sendTo(job, { kind: 'checkDone', requestId: request.requestId, result: payload })
 
-    await addHistory({
+    await recordHistory({
       mode: 'check',
       sourceText: request.text,
       resultText: corrected,
@@ -349,7 +363,7 @@ async function runPolishJob(request: PolishJobRequest, job: Job): Promise<void> 
       result: { polished, engineLabel, elapsedMs: Date.now() - started },
     })
 
-    await addHistory({
+    await recordHistory({
       mode: 'polish',
       sourceText: request.text,
       resultText: polished,
@@ -394,8 +408,8 @@ async function runTest(request: TestJobRequest, job: Job): Promise<void> {
   }
 }
 
-export function handleJobMessage(port: chrome.runtime.Port, request: JobRequest): void {
-  if (!request || typeof request !== 'object' || typeof request.kind !== 'string') return
+export function handleJobMessage(port: chrome.runtime.Port, request: unknown): void {
+  if (!isJobRequest(request)) return
 
   if (request.kind === 'cancel') {
     jobs.get(request.requestId)?.controller.abort()

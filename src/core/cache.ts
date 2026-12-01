@@ -72,12 +72,14 @@ async function ensureLoaded(store: CacheStore): Promise<Map<string, CacheEntry>>
   if (store.memory) return store.memory
   const pending = store.loading
   if (pending) return pending
-  const created = readLocal<CacheBag>(store.storageKey, {}).then((stored) => {
-    const map = store.memory ?? normalizeBag(stored)
-    store.memory = map
-    store.loading = null
-    return map
-  })
+  const created = readLocal<CacheBag>(store.storageKey, {})
+    .catch((): CacheBag => ({}))
+    .then((stored) => {
+      const map = store.memory ?? normalizeBag(stored)
+      store.memory = map
+      store.loading = null
+      return map
+    })
   store.loading = created
   return created
 }
@@ -140,7 +142,11 @@ async function flush(store: CacheStore): Promise<void> {
   if (!map) return
   const bag: CacheBag = {}
   for (const [key, value] of map) bag[key] = value
-  await writeLocal(store.storageKey, bag)
+  try {
+    await writeLocal(store.storageKey, bag)
+  } catch {
+    return
+  }
 }
 
 async function readEntry(store: CacheStore, key: string): Promise<CacheEntry | null> {

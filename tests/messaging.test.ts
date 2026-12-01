@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import { isJobRequest } from '../src/core/messaging'
+
+describe('isJobRequest', () => {
+  it('接受字段完整的翻译请求', () => {
+    expect(
+      isJobRequest({
+        kind: 'translate',
+        requestId: 'req-1',
+        segments: ['hello'],
+        sourceLang: 'en',
+        targetLang: 'zh-CN',
+      }),
+    ).toBe(true)
+  })
+
+  it('拒绝未知 kind 与非法 requestId', () => {
+    expect(isJobRequest({ kind: 'bogus', requestId: 'req-1' })).toBe(false)
+    expect(
+      isJobRequest({ kind: 'translate', requestId: '', segments: ['hi'], sourceLang: 'en', targetLang: 'zh-CN' }),
+    ).toBe(false)
+    expect(
+      isJobRequest({ kind: 'translate', requestId: 12, segments: ['hi'], sourceLang: 'en', targetLang: 'zh-CN' }),
+    ).toBe(false)
+  })
+
+  it('拒绝缺少必填字段或段类型不对的请求', () => {
+    expect(isJobRequest({ kind: 'translate', requestId: 'r', sourceLang: 'en', targetLang: 'zh-CN' })).toBe(false)
+    expect(
+      isJobRequest({ kind: 'translate', requestId: 'r', segments: [1], sourceLang: 'en', targetLang: 'zh-CN' }),
+    ).toBe(false)
+    expect(isJobRequest({ kind: 'dict', requestId: 'r', word: 'hi', sourceLang: 'en' })).toBe(false)
+    expect(isJobRequest({ kind: 'check', requestId: 'r' })).toBe(false)
+    expect(isJobRequest({ kind: 'polish', requestId: 'r', text: 'x' })).toBe(false)
+  })
+
+  it('校验测试请求的目标与配置', () => {
+    expect(isJobRequest({ kind: 'test', requestId: 'r', target: 'ai', config: {} })).toBe(true)
+    expect(isJobRequest({ kind: 'test', requestId: 'r', target: 'mt', serviceId: 'baidu', config: {} })).toBe(true)
+    expect(isJobRequest({ kind: 'test', requestId: 'r', target: 'mt', config: {} })).toBe(false)
+    expect(isJobRequest({ kind: 'test', requestId: 'r', target: 'unknown', config: {} })).toBe(false)
+    expect(isJobRequest({ kind: 'test', requestId: 'r', target: 'ai', config: null })).toBe(false)
+  })
+
+  it('取消请求只需要合法 requestId', () => {
+    expect(isJobRequest({ kind: 'cancel', requestId: 'r' })).toBe(true)
+    expect(isJobRequest({ kind: 'cancel' })).toBe(false)
+    expect(isJobRequest(null)).toBe(false)
+    expect(isJobRequest('translate')).toBe(false)
+  })
+})

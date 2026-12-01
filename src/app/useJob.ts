@@ -303,6 +303,7 @@ export function useJob(): {
         }
         return true
       } catch {
+        portRef.current = null
         setState({
           status: 'error',
           kind: input.kind,

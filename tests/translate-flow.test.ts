@@ -475,3 +475,26 @@ describe('网页翻译的内联标记', () => {
     expect(requests).toHaveLength(1)
   })
 })
+
+describe('后台请求校验', () => {
+  it('未知 kind 不创建任务、也不启动保活定时器', () => {
+    const interval = vi.spyOn(globalThis, 'setInterval')
+    const events: JobEvent[] = []
+    handleJobMessage(fakePort(events), { kind: 'bogus', requestId: 'bad-1' })
+    expect(interval).not.toHaveBeenCalled()
+    expect(events).toHaveLength(0)
+    interval.mockRestore()
+  })
+
+  it('requestId 为空的请求直接丢弃', () => {
+    const events: JobEvent[] = []
+    handleJobMessage(fakePort(events), {
+      kind: 'translate',
+      requestId: '',
+      segments: ['hi'],
+      sourceLang: 'en',
+      targetLang: 'zh-CN',
+    })
+    expect(events).toHaveLength(0)
+  })
+})

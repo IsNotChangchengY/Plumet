@@ -145,6 +145,51 @@ export function isJobEvent(value: unknown): value is JobEvent {
   return typeof kind === 'string' && EVENT_KINDS.has(kind)
 }
 
+const JOB_KINDS = new Set<string>(['translate', 'dict', 'check', 'polish', 'cancel', 'test'])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value !== ''
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+export function isJobRequest(value: unknown): value is JobRequest {
+  if (!isRecord(value)) return false
+  const kind = value.kind
+  if (typeof kind !== 'string' || !JOB_KINDS.has(kind)) return false
+  if (!isNonEmptyString(value.requestId)) return false
+  if (kind === 'translate') {
+    return (
+      isStringArray(value.segments) &&
+      typeof value.sourceLang === 'string' &&
+      typeof value.targetLang === 'string'
+    )
+  }
+  if (kind === 'dict') {
+    return (
+      typeof value.word === 'string' &&
+      typeof value.sourceLang === 'string' &&
+      typeof value.targetLang === 'string'
+    )
+  }
+  if (kind === 'check') return typeof value.text === 'string'
+  if (kind === 'polish') {
+    return typeof value.text === 'string' && typeof value.instruction === 'string'
+  }
+  if (kind === 'test') {
+    if (!isRecord(value.config)) return false
+    if (value.target === 'ai') return true
+    return value.target === 'mt' && typeof value.serviceId === 'string'
+  }
+  return kind === 'cancel'
+}
+
 export type PageState = {
   state: 'idle' | 'running' | 'done' | 'error' | 'cancelled'
   done: number

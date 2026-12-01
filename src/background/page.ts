@@ -40,7 +40,7 @@ export function setupPageRouter(): void {
   if (!api) return
   api.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
     if (!isPageCommand(message)) return false
-    void forwardPageCommand(message).then(sendResponse)
+    void forwardPageCommand(message).then(sendResponse).catch(() => undefined)
     return true
   })
 }

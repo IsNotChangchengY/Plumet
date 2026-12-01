@@ -23,7 +23,7 @@ pnpm install        安装依赖
 pnpm build          构建到 dist/（三次 Vite 构建：页面 / background / content）
 pnpm dev            监听构建（改完仍需在扩展页点刷新）
 pnpm typecheck      tsc --noEmit
-pnpm test           vitest 单元测试（448 个）
+pnpm test           vitest 单元测试（460 个）
 pnpm verify         检查 dist/manifest 与页面资源引用是否完整
 pnpm package        把 dist/ 打成 release/yuyi-<版本>.zip（解压后可直接加载）
 pnpm docs:check     检查 AGENTS.md / CONTRIBUTING.md / docs 里提到的路径与链接是否还存在
@@ -73,7 +73,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 ## 6. 关键设计（改代码前先理解）
 
 - **四个运行环境**：背景脚本（联网：Chromium 用 Service Worker，Firefox 用事件页）、Content Script（读写页面 DOM）、扩展页面（弹窗/设置/生词本）、页面本身。扩展页面可以直接用扩展存储（`src/storage/local.ts` 经适配层），不需要经过背景脚本。
-- **跨浏览器适配层**：业务代码不直接写 `chrome.*`，统一走 `src/core/webext.ts` 的 `ext()`——优先 `globalThis.browser`（Firefox 与 Chrome 148+ 原生 Promise），否则 `globalThis.chrome`；判定标准是 `runtime.id` 存在（页面主世界的 `window.chrome` 没有）。`hasExtension()` 供「非扩展环境退内存」用。`contextMenus` 在 Firefox 叫 `menus`（`contextMenus` 是别名），用 `menusApi()` 取、`clearMenus(done)` 包掉 Promise 与回调两种签名。manifest 一份清单同时声明 `background.service_worker` 与 `background.scripts`：Chrome 用 SW、Firefox 用事件页，所以 `minimum_chrome_version` 抬到 121（更早的 Chrome 拒绝带 `scripts` 的 MV3）。Firefox 事件页空闲约 30 秒会卸载且 Port 不保活，`jobs.ts` 在任务表非空时每 20 秒调一次 `runtime.getPlatformInfo()` 重置空闲计时，任务清空即停。
+- **跨浏览器适配层**：业务代码不直接写 `chrome.*`，统一走 `src/core/webext.ts` 的 `ext()`——优先 `globalThis.browser`（Firefox 与 Chrome 148+ 原生 Promise），否则 `globalThis.chrome`；判定标准是 `runtime.id` 存在（页面主世界的 `window.chrome` 没有）。`hasExtension()` 供「非扩展环境退内存」用。`contextMenus` 在 Firefox 叫 `menus`（`contextMenus` 是别名），用 `menusApi()` 取、`clearMenus(done)` 包掉 Promise 与回调两种签名。manifest 一份清单同时声明 `background.service_worker` 与 `background.scripts`：Chrome 用 SW、Firefox 用事件页，所以 `minimum_chrome_version` 抬到 121（更早的 Chrome 拒绝带 `scripts` 的 MV3）。Firefox 事件页空闲约 30 秒会卸载且 Port 不保活，`jobs.ts` 在任务表非空时每 20 秒调一次 `runtime.getPlatformInfo()` 重置空闲计时，任务清空即停；Port 消息进 `handleJobMessage` 前先过 `isJobRequest()`，未知 `kind` 或空 `requestId` 不得建任务，否则 keepalive 会把事件页永久钉住。
 - **入口**：只有 `action.default_popup`（`src/popup/`，340×600，点到别处就关）；manifest 里没有 `side_panel`，右键菜单只有「翻译选中内容 / 翻译此页」。设置页与生词本是独立标签页，页翻译命令由弹窗底部的 `PageButton` 发出：它是一枚通栏分体按钮，左段是「翻译本页 / 取消 N/M / 重译本页」主动作，已译页面在主动作与箭头之间多一枚「还原本页」分段（一次点击还原，不用展开菜单）；右段 30px 箭头按钮向上弹出「网页翻译设置」菜单——「页面显示」里的「双语显示 / 覆盖原文」按当前页面所选实时切换（不重新请求）；点菜单外即关闭。输入框右上角的 × 与旧底栏「清空」等价（清输入、结果与收藏态并聚焦回输入框）。弹窗一打开就聚焦输入框（`TranslatePanel` 挂载时 focus），从「历史」tab 切回「翻译」也会重新聚焦。
 - **Content Script 不能跨域 fetch**：MV3 里它的 fetch 受页面 CORS 约束。所有翻译请求必须走 SW（`chrome.runtime.connect({name:'yuyi'})` 的 Port 协议，见 `src/core/messaging.ts`）。
 - **流式**：SW 收到 `translate` 任务后边收边 `port.postMessage({kind:'delta'})`；结束发 `done`，失败发 `error`。请求 ID 由界面生成，用 `requestId` 对齐。
@@ -226,6 +226,11 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 - **不含密钥的导出文件导入会清空本机密钥**：非敏感导出把 `services[].appId/secret/key` 与 `aiProviders[].apiKey` 写成空串，导入仍按「整体覆盖」写 `settings.v1`。导入确认在文件没有任何凭证且本机有凭证时会额外提醒，但不会自动保留或合并——要把密钥带过去必须重新导出并选「包含密钥」再输密码解密。
 - **含密钥的导出文件是加密信封，不是明文 JSON**：顶层必须校验 `version: 2` + `encrypted: true` + `kdf: 'PBKDF2-SHA-256'` + `iterations` 在 100,000–1,000,000 之间，`salt` / `iv` / `data` 缺一就报「加密数据不完整」或「加密参数不合法」。`version: 2` 却没有 `encrypted` 标记的文件直接拒绝（不要把新信封当 v1 明文解析）。AES-GCM 自带完整性校验，改文件里任意一个字节都会解密失败、统一报「密码错误或文件已损坏」——不要按「密码错」以外的原因细化文案，否则等于给攻击者做解密 oracle。密码不落盘也不进 storage，忘记只能重新导出；解密后的明文只在内存里。旧版（v1 明文含密钥）文件仍可导入，属于向后兼容的读取路径，新导出一律不再产生明文凭证。加密信封的 `salt` / `iv` / `data` 必须是规范 base64（长度是 4 的倍数、只含标准字符，带空白或非规范字符直接拒绝）：salt / iv 解码后必须 16 / 12 B，`data` 长度必须在 24 字符到 4 MB（`SETTINGS_MAX_CIPHERTEXT_CHARS`）之间；读取阶段只解码 salt / iv，`data` 留到解密时只解码一次。
 - **导入设置先收敛、不信任文件内容**：`normalizeSettings()` 会对坏数组条目与非法枚举做丢弃 / 回退。导入文件里的 `glossary: [null]` 这类数据以前会原样落盘，之后 AI 翻译在 `prompts.ts` 的 `glossaryBlock()` 抛 TypeError，又被 `toAppError()` 误报成「网络请求失败」，并且 UI 没有术语表编辑器、只能恢复默认或重新导入才能修好。新增字段校验不要退回裸 cast；导入文件超过 2 MB 也会在读取前直接拒绝。明文文件还必须带 `version: 1` 且 `settings` 至少含一个已知字段，`{"settings":{}}` 这类文件会被拒绝，避免选错 JSON 时清空设置。
+- **后台 Port 消息必须先过 `isJobRequest()`**：`jobs.ts` 的 `handleJobMessage` 以前只校验 `kind` 是字符串，未知 `kind` 或空 `requestId` 也会 `jobs.set()` + `ensureKeepAlive()`，留下永不执行、永不删除的任务——Firefox 事件页被 20 秒一次的 `runtime.getPlatformInfo()` 永久钉住，Chrome 的 Service Worker 也白耗电。现在 `src/core/messaging.ts` 的 `isJobRequest()` 按 `kind` 白名单与各自必填字段校验，`background/index.ts` 与 `jobs.ts` 都先过它；新增请求类型必须同时补 `isJobRequest()` 分支与 `tests/messaging.test.ts` 用例。
+- **连接测试的 `port.onDisconnect` 必须 settle**：`src/options/test.ts` 的 `runTest` 以前在 `onDisconnect` 里只 `clearTimeout`，后台提前断开时 Promise 既不 resolve 也不 reject，设置页「测试连接」永远转圈。现在用 `settled` 标志 + `settle(action)` 统一收尾（置位、清定时器、断开端口、再 resolve/reject），超时 / `testDone` / `error` / `onDisconnect` / `postMessage` 抛错五条路径都走它；回归测试见 `tests/options-test.test.ts`。
+- **存储写失败不能把已成功的翻译变成 error**：`jobs.ts` 的 `recordHistory()` 与 `cache.ts` 的 `flush()` / `ensureLoaded()` 都吞掉存储异常——翻译已经成功回包，只因 `chrome.storage.local` 写失败（Firefox 走 `browser.*` 的 Promise）又发一条 error，用户会以为翻译失败。`clearCache()` 是例外：用户主动清缓存，失败要能看见。别把这份容错推广到设置 / 生词本等「写成功即成功」的路径。
+- **`useJob` 的 `run()` catch 要清 `portRef`**：`postMessage` 抛错时端口可能已经死了，旧代码只置 error 不清 `portRef.current`，下一次请求复用坏端口再报一次「无法连接到扩展后台」。现在 catch 里先 `portRef.current = null` 再置 error。
+- **异步 `sendResponse` 要接住异常**：`background/page.ts` 的 `void forwardPageCommand(message).then(sendResponse)` 在消息通道提前关闭时 `sendResponse` 会抛错，变成 unhandled rejection；链尾必须补 `.catch(() => undefined)`。
 
 ## 10. 每次改动后的验证清单
 
