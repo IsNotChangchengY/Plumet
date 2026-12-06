@@ -106,43 +106,32 @@ interface TranslateProvider {
 ### 6.3 内联标记（网页翻译）
 
 - canonical 形态是 `<yN>…</yN>`：`src/content/page/inline.ts` 打标，AI 提示词要求原样保留（`PROMPT_VERSION` 3）。
-- `mt:` 引擎统一走占位符：`src/core/engine.ts` 的 `toPlaceholderMarkup()` 先把 `<yN>` / `</yN>` 换成 `【N】` / `【/N】`（U+3010 / U+3011 中日韩方括号）再发，回包用 `fromPlaceholderMarkup()` 还原成 canonical；只转换含 canonical 标记的段，原文本身含占位符语法的段落由采集层直接退纯文本，避免撞车。
-- 百度标准版实测（2026-11-25）：`<y0>` 在多段拼行批量里会被当 HTML 标签跨段重排、补全、泄漏（jwt.io 一段里混进别段编号、重复开合），单段请求有时保留、行为不一致；`【0】` / `【/0】` 在 3 行与 5 行批量里都原样保留、位置正确，单段也保留。
-- 其他写法不可用（同次实测）：`{{0}}` 在中文目标下变全角 `｛｛0｝｝`；`[[0]]` 与 `<0>` 在批量里被整体剥掉；`&lt;y0&gt;` 被转成 `&lt；y0&gt；`（分号变全角）。
-- 其他引擎（待验证）：MyMemory 单段保留 `【0】`；谷歌免费通道此前实测保留原始 `<y0>`；微软 / Azure 按纯文本处理，预期会剥标签，未复测。
-- 工程兜底：回包逐段校验（每个编号恰好成对一次、可重排不可嵌套、编号连续），校验失败就把该段单独重发一次，仍失败保留原译文、由页面侧降级纯文本；坏译文不写缓存，网页翻译读到坏缓存条目直接丢弃重译。`<yN>` 规则改动必须升 `PROMPT_VERSION`。
+- `mt:` 引擎统一走占位符：`src/core/engine.ts` 的 `toPlaceholderMarkup()` 把 `<yN>` / `</yN>` 换成 `【N】` / `【/N】`（U+3010 / U+3011）再发，回包 `fromPlaceholderMarkup()` 还原；只转换含 canonical 标记的段，原文自带占位符语法的段落由采集层直接退纯文本。
+- 百度标准版实测（2026-11-25）：`<y0>` 在批量拼行里会被当 HTML 标签跨段重排/补全/泄漏，单段有时保留、行为不一致；`【0】` / `【/0】` 在 3 行与 5 行批量里都原样保留、位置正确。其他写法不可用：`{{0}}` 变全角 `｛｛0｝｝`；`[[0]]` 与 `<0>` 被剥掉；`&lt;y0&gt;` 分号变全角。
+- 其他引擎（待验证）：MyMemory 单段保留 `【0】`；谷歌免费通道此前保留原始 `<y0>`；微软 / Azure 按纯文本处理（预期会剥标签，未复测）。
+- 工程兜底：回包逐段校验（每个编号恰好成对一次、可重排不可嵌套、编号连续），失败单独重发一次，仍失败保留原译文、由页面侧降级纯文本；坏译文不写缓存，坏缓存条目读入即丢弃重译。改 `<yN>` 规则必须升 `PROMPT_VERSION`。
 
 ## 7. 免费通道实测记录（2026 年实测，环境：本机 Edge 157；Chrome 158 同属 Chromium 内核，可复用同一结论）
 
+2026 年实测，环境本机 Edge 157；Chrome 158 同属 Chromium 内核，结论可复用。
+
 | 通道 | 结果 | 结论 |
 |---|---|---|
-| `clients5.google.com/translate_a/t?client=dict-chrome-ex&sl&tl&q…` | 200；多 `q` 参数正常；1200 字符长文正常 | ✅ 默认免费 MT |
-| `translate.googleapis.com/translate_a/single?client=gtx` | 429 Too Many Requests | ⚠️ 仅备用，未接入 |
-| `edge.microsoft.com/translate/auth` | 404（免 Key 路径已失效） | ❌ 不接入 |
-| `www.bing.com/ttranslatev3`（无 IG/IID） | 200 但响应体为空 | ❌ 需页面 token，弃用；必应改走 Azure v3 |
-| `api.mymemory.translated.net/get?q&langpair` | 200 正常，返回 `responseData.translatedText` | ✅ 免费兜底（限额约 5000 字符/天） |
-| `fanyi.youdao.com/translate?doctype=json` | 返回 HTML 页面 | ❌ 旧接口已下线 |
-| `transmart.qq.com/api/imt` | `Auth-Failed` | ❌ 需要鉴权 |
+| `clients5.google.com/translate_a/t?client=dict-chrome-ex` | 200；多 `q` 正常；1200 字符正常 | ✅ 默认免费 MT |
+| `translate.googleapis.com/translate_a/single?client=gtx` | 429 | ⚠️ 仅备用，未接入 |
+| `edge.microsoft.com/translate/auth` | 404（免 Key 路径失效） | ❌ 不接入 |
+| `www.bing.com/ttranslatev3`（无 IG/IID） | 200 但空体 | ❌ 需页面 token；必应改走 Azure v3 |
+| `api.mymemory.translated.net/get` | 200，`responseData.translatedText` | ✅ 免费兜底（约 5000 字符/天） |
+| `fanyi.youdao.com/translate?doctype=json` | 返回 HTML | ❌ 旧接口下线 |
+| `transmart.qq.com/api/imt` | `Auth-Failed` | ❌ 需鉴权 |
 | LibreTranslate 公共实例 | 403 | ❌ |
 | DeepSeek `api.deepseek.com/v1` | 401（无 Key）→ 网络可达 | ✅ 走用户 Key |
-| `dict.youdao.com/jsonapi?q=hello` | 200；返回 `simple` / `ec` / `ee` / `wfs` / `blng_sents_part` / `phrs`；未收录的词只回 `input/meta` | ✅ 词典主通道 |
-| `dict.youdao.com/dictvoice?audio=hello&type=1` | 200 `audio/mpeg`（约 11.5 KB） | ✅ 英式发音 |
-| `dict.youdao.com/dictvoice?audio=hello&type=2` | 200 `audio/mpeg`（约 10.6 KB） | ✅ 美式发音 |
-| `api.dictionaryapi.dev/api/v2/entries/en/hello` | 200；不存在的词 404 + `{"title":"No Definitions Found"}` | ✅ 英英词典 |
+| `dict.youdao.com/jsonapi?q=hello` | 200；`simple`/`ec`/`ee`/`wfs`/`blng_sents_part`/`phrs`；未收录只回 `input/meta` | ✅ 词典主通道 |
+| `dict.youdao.com/dictvoice?audio=hello&type=1` / `type=2` | 200 `audio/mpeg`（约 11.5 / 10.6 KB） | ✅ 英式 / 美式发音 |
+| `api.dictionaryapi.dev/api/v2/entries/en/hello` | 200；不存在 404 + `{"title":"No Definitions Found"}` | ✅ 英英词典 |
 
-谷歌免费通道细节：
-
-- 请求：`GET https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=zh-CN&q=第一段&q=第二段`
-- 返回：`[["译文1","en"],["译文2","en"]]`（第二个元素是识别到的源语言）；也见过扁平形式 `["译文","en"]`，解析函数两种都兼容。
-- 限制：单次条数与字符数已在适配器里切分（20 段 / 3000 字符）。
-- 性质：非官方公开接口，可能随时变化或限流。
-
-MyMemory 细节：
-
-- 请求：`GET https://api.mymemory.translated.net/get?q=文本&langpair=en|zh-CN`
-- 不支持 `auto`：先用 `detectLang()` 检测源语言。
-- 单次约 500 字节，适配器按 400 字符切片并在片段间停 150ms。
-- 匿名额度约 5000 字符/天，超了会返回 warning 字样，已映射成 `quota` 错误。
+- 谷歌免费通道：`GET https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=zh-CN&q=…&q=…`；返回 `[["译文","en"],…]`（也见过扁平形式，解析函数两种都兼容）；适配器按 20 段 / 3000 字符切分。非官方接口，可能随时变化或限流。
+- MyMemory：`GET api.mymemory.translated.net/get?q=…&langpair=en|zh-CN`；不支持 `auto`，先用 `detectLang()` 检测；单次约 500 字节，适配器按 400 字符切片并在片段间停 150ms；超额返回 warning，已映射成 `quota` 错误。
 
 ## 8. 检查与润色的模型调用（M2）
 
@@ -157,13 +146,14 @@ MyMemory 细节：
 
 ## 9. 成本与限流
 
-- AI 长文翻译很贵：网页翻译默认走免费通道，把网页翻译切到 AI 时按段计费。
-- 网页翻译的分批：8 段 / 1200 字符一批，content script 侧最多 2 批并发；批次先查主缓存（命中直接回），未命中时再按段查 `cache.segments.v1`、只把真正没译过的段发出去（部分命中时整批取回、不推流），所以同一页重翻基本零成本，改版页面里没变的段落、站内别处出现过的同一句也不用重翻。
-- 缓存键包含引擎、修订、语言、上下文（只有 AI 引擎计入）、原文；上下文与原文都会归一空白、零宽字符、宽空格与换行符写法（段落结构保留）。修订对 AI 引擎是「提示词版本 + 模型」、对 MT 是固定值，所以换引擎、换模型或改 prompt 都不会错误复用；重复的句子第二次不再花钱。主缓存上限 1000 条、段缓存上限 3000 条，TTL 都是 7 天且**滑动过期**：命中会把条目刷到最新（同时用作 LRU 顺序），7 天没被访问才过期——常翻的句子不会因为「存满 7 天」突然重新花钱。
-- 批量并发：AI 适配器内部按 16 段 / 2200 字符再分组、串行发送；网页翻译的并发在批次这一层。
-- 划词翻译复用翻译面板的主引擎（`primaryTranslateEngine()`，即第一个勾选的引擎），不跑多引擎；AI 引擎的上下文（页面标题 + 网站 + 段落与结构上下文，随范围设置变化）会进入缓存键，所以同一个词在不同段落会各请求一次，这是刻意行为；MT 引擎不读上下文，同一句跨页面直接复用。邻段会跳过 nav / aside / footer / pre / code 等噪音与另一种语言的段落；选区超过 2000 字时只带标题与网站。
-- 网页翻译刻意**不带** context（只带语言对）：一批 8 段本身已经提供局部连贯性，而按页面语境写缓存会让同一句话在每个网站各存一份，浪费空间与额度。段缓存同样不含上下文，所以同一句话跨页面、跨批次都能直接复用。
+- AI 长文翻译很贵：网页翻译默认走免费通道，切到 AI 时按段计费。
+- 网页翻译分批 8 段 / 1200 字符、最多 2 批并发；批次先查主缓存（命中直接回），未命中再按段查 `cache.segments.v1`、只发没译过的段（部分命中整批取回、不推流），同页重翻基本零成本，改版后没变的段落与站内重复句子也不重翻。
+- 缓存键 = 引擎 + 修订（AI 为提示词版本 + 模型，MT 固定值）+ 语言 + 上下文（仅 AI 计入）+ 原文；上下文与原文都归一空白/零宽/换行写法（保留段落结构）。主缓存 ≤1000 条、段缓存 ≤3000 条，TTL 7 天且**滑动过期**（命中刷新并作 LRU 顺序），常翻句子不会因存满 7 天突然重花钱。改 prompt / 换模型 / 换引擎都会正确失效。
+- AI 适配器内部再按 16 段 / 2200 字符串行分组；网页翻译并发只在批次层。
+- 划词翻译跑**整组已勾选引擎**（`engineIds` = `translateEngines`），按顺序出结果卡；网页翻译只跑主引擎。AI 引擎的上下文（标题 + 网站 + 段落/结构，随范围设置变化）进缓存键，同一个词在不同段落各请求一次是刻意行为；MT 不读上下文，同句跨页面直接复用。选区超 2000 字只带标题与网站。
+- 网页翻译刻意**不带** context（只带语言对）：一批 8 段已提供局部连贯性，按页面语境写缓存会让同一句在每个网站各存一份；段缓存同样不含上下文，所以同句跨页面、跨批次都能复用。
 - 没有失败降级后，「省额度」只能靠缓存与手动切引擎；关掉的免费通道不会再被悄悄使用。
+
 ## 10. 词典接口
 
 单词查词走独立于翻译引擎的一条链路：`src/core/providers/dict/` 下每个服务实现 `DictionaryProvider`，由 `src/core/dictionary/lookup.ts` 统一调用并做持久缓存（键 `服务:小写词`，TTL 24 小时滑动、命中刷新时间、上限 200 条，落盘在 `chrome.storage.local` 的 `dict.v1`；过期与坏条目读入即丢弃，SW 被回收后仍能命中）。
@@ -188,22 +178,10 @@ interface DictionaryProvider {
 ### 10.2 有道词典（`src/core/providers/dict/youdao.ts`）
 
 - 端点：`GET https://dict.youdao.com/jsonapi?q=<词>`，免 Key、无凭证。
-- 字段映射（英→中 `en-zh`）：
-  - 音标：`simple.word[0].ukphone / usphone`，缺了退回 `ec.word[0]` 同名字段。
-  - 发音：`https://dict.youdao.com/dictvoice?audio=<词>&type=1|2`（1 英 2 美）。
-  - 中文释义：`ec.word[0].trs[].tr[].l.i`，字符串自带词性前缀（`int. …` / `【名】…`），解析时拆成 `pos` + `text`。
-  - 词形变化：`ec.word[0].wfs[].wf`（`{name, value}`，复数 / 过去式 / 现在分词等）。
-  - 英英释义：优先 `collins_primary.gramcat[].senses[].definition`（柯林斯，例句在 `senses[].examples[].example`），没有再退回 `ee.word.trs[].tr[].l.i`（WordNet；`ee.source.name` 为 Wikipedia 时这条是百科句子，不适合当释义）。
-  - 双语例句：`blng_sents_part['sentence-pair'][].sentence / sentence-translation`。
-  - 词组：`phrs.phrs[].phr.headword.l.i` + `phr.trs[].tr.l.i`。
-- 未收录判定：HTTP 仍是 200，响应只有 `input / meta / le / lang`（`meta.isHasSimpleDict === "0"`）。**判据是中文释义或英英释义非空**，不能只看状态码。
-- 词条字段多、体积大（hello 约 48 KB，长词条可到几十 KB），所以只取需要的六类并各自截断（释义 8 条、例句 3 条、词组 6 条）。
-- 中→英（`zh-en`）字段映射：
-  - 英文对应词：`ce.word[].trs[].tr[].l`；单词藏在 `l.i` 的节点数组里（`{"#text":"hello"}`、`{"#text":"hi"}`，中间夹空格字符串），按顺序拼成文本；词性在 `l.pos`（如 `vi.`）；`l.#tran` 是这条英文词的中文解释，不用。
-  - 拼音：`ce.word[].phone`，缺了退回 `simple.word[].phone` 或 `ce_new.word[].phone`（实测 `苹果` 只有 `ce_new` 有 `píng guǒ`）。
-  - 发音：同样走 `dictvoice?audio=<中文词>&type=1`（实测 200 audio/mpeg）。
-  - 例句：`blng_sents_part['sentence-pair']` 的 `sentence` 是中文原句、`sentence-translation` 是英文译文，仍按 `{source: 中文, target: 英文}` 存。
-  - 没有 `ec` 的中文查询（如 `阿巴阿巴`）返回 `null`，调用方回退翻译。
+- 英→中（`en-zh`）字段：音标 `simple.word[0].ukphone / usphone`（缺了退回 `ec.word[0]`）；中文释义 `ec.word[0].trs[].tr[].l.i`（字符串自带词性前缀，拆成 `pos` + `text`）；词形 `ec.word[0].wfs[].wf`（`{name, value}`）；英英释义优先 `collins_primary.gramcat[].senses[].definition`（例句 `senses[].examples[].example`），没有再退回 `ee.word.trs[].tr[].l.i`（`ee.source.name` 为 Wikipedia 时是百科句子，不适合当释义）；双语例句 `blng_sents_part['sentence-pair'][].sentence / sentence-translation`；词组 `phrs.phrs[].phr.headword.l.i` + `phr.trs[].tr.l.i`。
+- 未收录判定：HTTP 仍 200，响应只有 `input / meta / le / lang`（`meta.isHasSimpleDict === "0"`）；**判据是中文释义或英英释义非空**，不能只看状态码。
+- 词条体积大（hello 约 48 KB），只取六类并按上限截断（释义 8 条、例句 3 条、词组 6 条）。
+- 中→英（`zh-en`）字段：英文对应词 `ce.word[].trs[].tr[].l`，单词藏在 `l.i` 节点数组（`{"#text":"hello"}` + 空格字符串，按序拼），词性在 `l.pos`，`l.#tran` 是这条英文词的中文解释、不用；拼音 `ce.word[].phone` → `simple.word[].phone` → `ce_new.word[].phone`（`苹果` 只有 `ce_new` 有拼音）；发音走 `dictvoice?audio=<中文词>&type=1`；例句同双语结构（`sentence` 中文原句、`sentence-translation` 英文译文）。没有 `ec` 的中文查询（如 `阿巴阿巴`）返回 `null` 回退翻译。
 - 性质：非官方公开接口，可能限流或改结构；解析失败按「查词失败」回退翻译。
 
 ### 10.3 免费英英词典（`src/core/providers/dict/freedict.ts`）

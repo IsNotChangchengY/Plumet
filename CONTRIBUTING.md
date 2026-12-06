@@ -76,26 +76,22 @@ pnpm check
 
 ## 7. 人工验收（最低集）
 
-没有自动化 E2E：正式版 Chrome 137 起不再支持用命令行 `--load-extension` 加载未打包扩展，只能在扩展页手动加载（要做自动化冒烟得换 Chrome for Testing）；合 PR 前在 Edge 或 Chrome 上过一遍。完整清单（含边界场景与已知陷阱）是 AGENTS.md 第 10 节，AI 贡献按那里跑，人工只需这遍：
+没有自动化 E2E：正式版 Chrome 137 起只能用扩展页手动加载（自动化冒烟得换 Chrome for Testing）；合 PR 前在 Edge 或 Chrome 上过一遍。机器清单与边界场景见 `AGENTS.md` 第 10 节，人工只需这遍：
 
-- 弹窗：英文 → 中文、中文 → 英文（默认目标语言「智能」）；输入单词出词典卡；复制 / 收藏 / 清空；「历史」切回「翻译」后焦点回到输入框。
+- 弹窗：英文 → 中文、中文 → 英文（默认「智能」）；输入单词出词典卡；复制 / 收藏 / 清空；「历史」切回「翻译」后焦点回到输入框。
 - 划词：普通页面、输入框、contenteditable、Shadow DOM（如 B 站新版评论）、iframe 里都能出图标并翻译；勾两个引擎出两张结果卡；选中隐藏内容时先出守卫态。
 - 网页翻译：翻译本页 → 双语 / 仅译文切换（不重新请求）→ 还原；取消与「重试失败」可用。
 - 设置页：主题、目标语言生效；快捷键录制与冲突报错；服务添加 / 测试 / 删除。
-- 生词本：收藏 → 复习四种评分 → 导入 / 导出。
-- 深浅色各过一遍弹窗、划词气泡、页内状态条、设置页。
+- 生词本：收藏 → 复习四种评分 → 导入 / 导出；深浅色各过一遍弹窗、气泡、状态条、设置页。
 
 ## 8. 发布（维护者）
 
-1. 同步升级 `package.json` 与 `public/manifest.json` 里的版本号（两处必须一致；打 tag 前不一致会让发布流水线直接失败）。
-2. 写本次更新说明：把内容放进 `.github/release-notes/v<版本>.md`（文件名用完整标签，例如 `v1.0.0.md`）。这个文件会原样作为 Release 正文，不追加日期、提交、校验值等任何自动内容；缺少它流水线会直接失败。
-3. 本地预检（可选但推荐）：`pnpm check` 全绿 → `pnpm package` 生成 `release/yuyi-<版本>.zip`，解压后按第 2 节的加载步骤（Edge / Chrome 均可）跑一遍第 7 节。
-4. 打 tag `v<版本>` 并推送。`.github/workflows/release.yml` 会自动跑 `pnpm check` 与 `pnpm package`，把产物复制成 `extension.zip`，再把更新说明复制成 `RELEASE_NOTES.md`，然后创建 GitHub Release：标题带版本号，正文就是更新说明原文；进度看仓库的 Actions 页。
-5. 发布后确认 Release 说明与资产（`extension.zip`）。失败就修代码后移动标签重推；已存在的 Release 在重跑时只覆盖资产、重写说明，不会重复创建；也可以在 Actions 页手动触发 workflow 并填已存在的标签重发。
+1. 同步升级 `package.json` 与 `public/manifest.json` 的版本号（必须一致，否则流水线直接失败）。
+2. 写 `.github/release-notes/v<版本>.md`（如 `v1.0.0.md`）：它原样作为 Release 正文，不追加日期/提交/校验值，缺文件会失败。
+3. 本地预检（可选）：`pnpm check` 全绿 → `pnpm package` → 解压后按第 2 节加载、按第 7 节冒烟。
+4. 打 tag 并推送：`.github/workflows/release.yml` 自动跑 `pnpm check` / `pnpm package`，产物复制成 `extension.zip`，正文用更新说明创建 Release；重建只覆盖资产、重写说明，进度看 Actions。
 
-首次发布若报 `Resource not accessible by integration`，去仓库 Settings → Actions → General → Workflow permissions 选「Read and write permissions」（workflow 里已声明 `contents: write`）。
-
-商店上架（Chrome Web Store / Microsoft Edge Add-ons）需要可公开访问的隐私政策页：页面源码在 `docs/privacy.html`，由 `.github/workflows/pages.yml` 部署到 GitHub Pages，地址是 https://isnotchangchengy.github.io/Plumet/privacy.html 。改动数据处理方式、第三方服务或权限时，同时更新这一页与商店后台填写的隐私政策 URL；仓库首次部署前必须在 Settings → Pages 把 Source 选成 GitHub Actions，默认 `GITHUB_TOKEN` 没有启用 Pages 的权限，workflow 里 `configure-pages` 的 `enablement: true` 在未启用时会失败（管理员可用 `POST /repos/{owner}/{repo}/pages` 带 `{"build_type":"workflow"}` 启用，再重跑 workflow）。商店上架所需的文案、权限理由、隐私披露、审核测试说明与截图素材清单见 [docs/store-listing.md](docs/store-listing.md)。
+发布流程的完整步骤与失败处理见 `AGENTS.md` §3 与本文件历史版本；商店上架所需的文案、权限理由、隐私披露、审核说明与截图清单见 `docs/store-listing.md`；隐私政策页源码在 `docs/privacy.html`，由 Pages 工作流发布到 https://isnotchangchengy.github.io/Plumet/privacy.html 。
 
 ## 9. 许可与沟通
 

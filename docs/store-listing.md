@@ -66,7 +66,7 @@ Chrome 与 Edge 都按纯文本渲染，不支持 Markdown；下面的行与符�
 ### 2.4 类别、语言与链接
 
 - Chrome Web Store：类别选「生产工具 / Productivity」；语言「中文（简体）」（Chrome 的 listing 语言是后台独立下拉，与包内 `_locales` 无关）；隐私政策 URL 见第 1 节；支持 URL 用仓库地址。
-- Microsoft Edge Add-ons：类别选「Productivity」；语言选「中文（简体）」（1.0.0 包已带 `_locales/zh_CN` 与 `default_locale: "zh_CN"`，Edge 按包内本地化识别 listing 语言，详见 8.2）；隐私政策 URL 同上；支持 URL 用仓库地址。
+- Microsoft Edge Add-ons：类别选「Productivity」；语言选「中文（简体）」（包已带 `_locales/zh_CN` 与 `default_locale: "zh_CN"`，Edge 按包内本地化识别 listing 语言，见 8.2）；隐私政策 URL 同上；支持 URL 用仓库地址。
 
 ### 2.5 单一用途声明（两店必填）
 
@@ -206,7 +206,7 @@ Edge 的「Privacy」页逐项对应（页面是英文，粘贴英文版）：
 
 ## 5. 审核测试说明（Test instructions / Notes for certification）
 
-两店都不需要账号或测试密钥。中文版与英文版各取一份粘贴。Edge 的 Notes for certification 字段只在提交页问「是否需要给测试者提供账号/信息」选 **Yes** 时才可填写；选 **No** 后字段置灰、不需要填（实测 2026-11-22）。该字段上限 **2,000 字符**，完整英文版 2,065 字符超限；需要填时用 5 节末尾的精简英文版（1793 字符）。
+两店都不需要账号或测试密钥。中文审核环境可粘中文版；英文 Notes 仅在 Edge 提交页选 **Yes** 时填写（选 No 时字段置灰、不需要填，实测 2026-11-22），该字段上限 **2,000 字符**，用本节末尾的精简英文版（1793 字符）。
 
 ```text
 无需账号、无需测试密钥，安装后即可验证核心功能。默认使用免 Key 的谷歌翻译与有道词典；语法检查与润色需要用户自备 AI API Key，属可选功能，不影响其余功能验收。
@@ -225,24 +225,7 @@ Edge 的「Privacy」页逐项对应（页面是英文，粘贴英文版）：
 数据说明：无账号、无遥测；历史、生词本与缓存只存在本机。隐私政策：https://isnotchangchengy.github.io/Plumet/privacy.html 。
 ```
 
-```text
-No account or test credentials are required. The extension works out of the box with the default free translation channel (Google Translate, no API key) and the built-in dictionary (Youdao, no key). Grammar check and polish are optional features that require the user to add an AI service API key; they are not needed to verify the rest of the extension.
-
-How to test:
-1. Install the extension and open any English article, for example https://example.com or an English news page.
-2. Click the YuYi toolbar icon, type an English sentence in the input box and press Enter. A Chinese translation should appear.
-3. Select an English sentence on the page. A small YuYi icon appears next to the selection; click it to open the translation bubble. Expand the context preview to see the page title, section headings, and adjacent paragraphs that were sent with the request.
-4. Open the popup again and click "Translate this page" at the bottom. Paragraphs are translated into Chinese; the status pill in the bottom-right corner switches between bilingual mode, translation-only mode, and restore.
-5. Type a single English word such as "hello" in the popup and press Enter: a dictionary card appears (phonetics, Chinese definitions, English definitions).
-6. The context menu items "Translate selection" and "Translate this page", and the Alt+T / Alt+P shortcuts, trigger the same features. Settings open from the gear icon in the popup.
-7. Optional: add an AI service and its API key in Settings → Services to test grammar check and polish.
-
-Network note: the default free channel uses clients5.google.com and dict.youdao.com. If those domains are unreachable in the review environment, add MyMemory as a translation engine in Settings → Engines, or configure Baidu / Microsoft Translator in Settings → Services. The UI, settings, and local data features work offline.
-
-Privacy: no account, no analytics, no developer server. History, vocabulary cards, and caches stay in the browser's local storage. Privacy policy: https://isnotchangchengy.github.io/Plumet/privacy.html .
-```
-
-Edge 提交页若需要填 Notes for certification（提交页选 Yes 时），用下面这版（1793 字符，< 2,000；只压缩措辞，保留全部测试步骤与网络 / 隐私说明）：
+Edge 选 Yes 时粘这一版（1793 字符 < 2,000；保留全部测试步骤与网络 / 隐私说明）：
 
 ```text
 No account or test credentials are required. The extension works out of the box with the default free translation channel (Google Translate, no API key) and the built-in dictionary (Youdao, no key). Grammar check and polish are optional features that require the user to add an AI service API key; they are not needed to verify the rest of the extension.
@@ -310,7 +293,7 @@ Privacy: no account, analytics or developer server; history, vocabulary and cach
 1. 用 Microsoft 账号注册 Partner Center 的 Microsoft Edge 程序（免费）。
 2. 新建扩展，上传同一个 `release/yuyi-1.0.0.zip`。
 3. 填写商店信息：名称、简短 / 详细描述、类别、语言、搜索词、5 张 1280×800 截图、300×300 store logo、隐私政策 URL、支持 URL。
-4. **listing 语言（实测 2026-11-22）**：Edge 按扩展包内实际存在的 `_locales` 识别可用的 listing 语言。1.0.0 之前的包没有本地化，后台只识别出 **English (United States)** 一条、**Add a language 下拉无选项**；现在包内已加 `_locales/zh_CN/messages.json` 与 `default_locale: "zh_CN"`，重新上传后应识别出 **中文（简体）**，在 Edit details 里把中文文案填在这条 listing 上。（待核实：Edge 后台对新包的语言识别结果；若仍只显示 English (United States)，直接在那条里填中文即可——单一 listing 会作为所有语言用户的回退展示，照样过审。）
+4. **listing 语言**：Edge 按包内 `_locales` 识别 listing 语言（旧包无本地化时只给 English (United States)，Add a language 无选项）；包内已有 `_locales/zh_CN` 与 `default_locale: "zh_CN"`，重新上传后应识别出中文（简体），在 Edit details 里填中文即可。若仍只给 en-US，直接在唯一 listing 填中文——回退展示同样过审（待核实）。
 5. 填写权限理由（见第 3 节）。提交页询问 **Does a tester need credentials, accounts, or any other info to test your extension?** 时选 **No**：扩展不需要账号与测试密钥，装好即用；AI 检查与润色属可选能力（需用户自备 Key），不必提供任何密钥。选 No 后 **Notes for certification** 字段会置灰、不可填写，直接点提交即可（实测 2026-11-22；页面上那句通用 warning 不适用于这种情况）。认证通常 1–7 个工作日。
 6. 审核通过后把商店地址补进 README 顶部徽章与「从商店安装」小节（Edge 已上架，地址见第 1 节速查）；Chrome 上架后再补 Chrome 链接。
 
@@ -329,7 +312,7 @@ Privacy: no account, analytics or developer server; history, vocabulary and cach
 - 商店后台字段名、字数上限、数据类别名称会变化；本文件标注的 132 字符、16000 字符、7 个搜索词等按当前控制台口径写，提交时以页面为准（已有依据的：Edge Description 为 250–10,000 字符，来自 Microsoft Learn 的 store listing 字段表，实测 2026-11-22；其余待核对）。
 - 商店图是宣传合成图，若被要求换成纯 UI 截图，按第 6 节回退。
 - 开发者账号、发布者名称、支持邮箱、上架地区由维护者决定，属于人工操作，脚本与 AI 不能代填。
-- **Edge listing 语言（实测 2026-11-22，已处理）**：旧包没有 `_locales` / `default_locale`，Edge 只识别 English (United States)、Add a language 无可选项。1.0.0 包已加 `_locales/zh_CN/messages.json`，并把 manifest 的 name/description 改为 `__MSG_extName__` / `__MSG_extDesc__`、声明 `default_locale: "zh_CN"`；重新上传后 Edge 应把语言识别为中文（简体）。即便后台仍只给 en-US，在唯一 listing 填中文文案也能过审并对中文用户展示（待核实：Edge 后台语言列表）。
+- **Edge listing 语言已处理**：manifest 的 name/description 走 `__MSG_`、声明 `default_locale: "zh_CN"`，包内有 `_locales/zh_CN`；重新上传后应识别中文（简体），仍只给 en-US 时在唯一 listing 填中文也能过审（待核实）。
 
 ## 10. 维护对照
 
