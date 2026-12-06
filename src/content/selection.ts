@@ -22,6 +22,7 @@ import { requestSelectionTranslation, requestWordLookup } from './translate-clie
 import { applyHostTheme, CONTENT_THEME_CSS } from './theme'
 import iconSvg from '../../assets/icon-master.svg?raw'
 import { isYuyiNode, isYuyiPath, markUiHost } from './ui-mark'
+import { ext } from '../core/webext'
 
 const ICON_SIZE = 22
 const ICON_GAP = 8
@@ -618,7 +619,7 @@ export function initSelection(): void {
   window.addEventListener('scroll', onViewportChange, true)
   window.addEventListener('resize', onViewportChange)
   try {
-    chrome.storage.onChanged.addListener((changes, area) => {
+    ext()?.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes[SETTINGS_KEY]) void refreshSettings()
     })
   } catch {

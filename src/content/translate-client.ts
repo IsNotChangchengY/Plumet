@@ -1,6 +1,7 @@
 import type { DictJobRequest, EngineRunResult, TranslateJobRequest } from '../core/messaging'
 import { isJobEvent, YUYI_PORT } from '../core/messaging'
 import type { DictionaryEntry } from '../core/dictionary/types'
+import { ext } from '../core/webext'
 
 export type TextTranslation = {
   segments: string[]
@@ -70,9 +71,14 @@ export function requestTextTranslation(input: TextInput, handlers: TextHandlers)
   const requestId = newRequestId()
   let finished = false
   let port: chrome.runtime.Port
+  const api = ext()
+  if (!api) {
+    handlers.onError?.('无法连接到扩展后台，请重新加载页面或扩展')
+    return () => undefined
+  }
 
   try {
-    port = chrome.runtime.connect({ name: YUYI_PORT })
+    port = api.runtime.connect({ name: YUYI_PORT })
   } catch {
     handlers.onError?.('无法连接到扩展后台，请重新加载页面或扩展')
     return () => undefined
@@ -190,9 +196,14 @@ export function requestWordLookup(
   const requestId = newRequestId()
   let finished = false
   let port: chrome.runtime.Port
+  const api = ext()
+  if (!api) {
+    handlers.onError?.('无法连接到扩展后台，请重新加载页面或扩展')
+    return () => undefined
+  }
 
   try {
-    port = chrome.runtime.connect({ name: YUYI_PORT })
+    port = api.runtime.connect({ name: YUYI_PORT })
   } catch {
     handlers.onError?.('无法连接到扩展后台，请重新加载页面或扩展')
     return () => undefined

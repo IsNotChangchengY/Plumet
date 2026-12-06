@@ -65,8 +65,29 @@ if (!manifest.default_locale) {
   }
 }
 
+const gecko = manifest.browser_specific_settings?.gecko
+check(typeof gecko?.id === 'string' && gecko.id.length > 0, 'manifest 缺少 browser_specific_settings.gecko.id，Firefox 无法签名')
+check(
+  typeof gecko?.strict_min_version === 'string' && gecko.strict_min_version.length > 0,
+  'manifest 缺少 browser_specific_settings.gecko.strict_min_version',
+)
+check(
+  Array.isArray(gecko?.data_collection_permissions?.required),
+  'manifest 缺少 browser_specific_settings.gecko.data_collection_permissions.required',
+)
+check(
+  Array.isArray(manifest.background?.scripts) && manifest.background.scripts.length > 0,
+  'manifest 缺少 background.scripts，Firefox 没有事件页',
+)
+check(manifest.background?.service_worker === manifest.background?.scripts?.[0], 'background 的 service_worker 与 scripts 必须指向同一个脚本')
+check(
+  Number.parseInt(manifest.minimum_chrome_version ?? '0', 10) >= 121,
+  'minimum_chrome_version 必须 >= 121（Chrome 121 起才接受同时带 background.scripts 的 MV3）',
+)
+
 const referenced = []
 referenced.push(manifest.background?.service_worker)
+for (const script of manifest.background?.scripts ?? []) referenced.push(script)
 referenced.push(manifest.side_panel?.default_path)
 referenced.push(manifest.options_ui?.page)
 referenced.push(manifest.action?.default_popup)

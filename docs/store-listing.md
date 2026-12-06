@@ -15,11 +15,11 @@
 | 隐私政策 URL | https://isnotchangchengy.github.io/Plumet/privacy.html |
 | 源码 / 支持 | https://github.com/IsNotChangchengY/Plumet（问题反馈走 Issues） |
 | 许可证 | Apache-2.0 |
-| 浏览器要求 | Chromium 内核 ≥ 114（Edge / Chrome），Manifest V3 |
+| 浏览器要求 | Chromium 内核 ≥ 121（Edge / Chrome），Manifest V3；Firefox ≥ 140（同一份包，AMO 尚未上架） |
 | Chrome 开发者账号 | 一次性注册费 5 美元（需信用卡与邮箱验证） |
 | Edge 开发者账号 | 免费（Microsoft 账号 + Partner Center 注册） |
 | 商店素材目录 | `assets/store/` |
-| 上架状态 | Microsoft Edge：**已通过审核上架**（2026-11-22），https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa ；Chrome：尚未提交 |
+| 上架状态 | Microsoft Edge：**已通过审核上架**（2026-11-22），https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa ；Chrome：尚未提交；Firefox Add-ons（AMO）：尚未提交（流程见 8.3） |
 
 ## 2. 文案（可直接粘贴）
 
@@ -60,7 +60,7 @@ Chrome 与 Edge 都按纯文本渲染，不支持 Markdown；下面的行与符�
 
 数据与隐私：羽译没有开发者服务器，不要求账号，不做遥测，不出售数据。历史、生词本、缓存与 API Key 只保存在本机浏览器存储中。翻译与查词需要联网：被处理的文字会发往你在设置里选择的翻译 / 词典服务（默认使用免 Key 的谷歌翻译与有道词典；也可配置百度、微软、MyMemory、OpenAI、Gemini、DeepSeek、智谱、通义等，或自定义 OpenAI 兼容端点）。完整说明见 https://isnotchangchengy.github.io/Plumet/privacy.html 。
 
-要求：Chromium 内核浏览器 114 及以上（Microsoft Edge / Google Chrome）。翻译与查词装好即用；语法检查与润色需要你在 设置 → 服务 里添加一个 AI 服务的 API Key。
+要求：Chromium 内核浏览器 121 及以上（Microsoft Edge / Google Chrome）。翻译与查词装好即用；语法检查与润色需要你在 设置 → 服务 里添加一个 AI 服务的 API Key。
 ```
 
 ### 2.4 类别、语言与链接
@@ -297,11 +297,19 @@ Privacy: no account, analytics or developer server; history, vocabulary and cach
 5. 填写权限理由（见第 3 节）。提交页询问 **Does a tester need credentials, accounts, or any other info to test your extension?** 时选 **No**：扩展不需要账号与测试密钥，装好即用；AI 检查与润色属可选能力（需用户自备 Key），不必提供任何密钥。选 No 后 **Notes for certification** 字段会置灰、不可填写，直接点提交即可（实测 2026-11-22；页面上那句通用 warning 不适用于这种情况）。认证通常 1–7 个工作日。
 6. 审核通过后把商店地址补进 README 顶部徽章与「从商店安装」小节（Edge 已上架，地址见第 1 节速查）；Chrome 上架后再补 Chrome 链接。
 
-### 8.3 后续版本更新
+### 8.3 Firefox Add-ons（AMO，尚未提交）
+
+1. 注册 AMO 开发者账号（免费，Mozilla 账号 + 邮箱验证）。
+2. 上传同一个 `release/yuyi-<版本>.zip`（AMO 后台接受 zip，不必转成 .xpi）；审核通过后 AMO 对每个文件签名，正式版 Firefox 只能安装签名包。也可以用 `web-ext sign --source-dir=dist --api-key=... --api-secret=...` 从命令行提交。
+3. manifest 已带 `browser_specific_settings.gecko.id: yuyi@plumet.dev` 与 `strict_min_version: 140.0`；AMO 要求的数据收集声明已写在 `data_collection_permissions.required`（`websiteContent` + `browsingActivity`），提交时会显示同意界面。改数据流向或新增第三方服务时要同步改这一项并更新隐私政策页。
+4. 权限理由与数据披露沿用第 3、4 节；`contextMenus` 在 Firefox 是 `menus` 的别名，manifest 不需要改。`web-ext lint` 会对 `background.service_worker` 报一条 BACKGROUND_SERVICE_WORKER_IGNORED，另有 Firefox for Android 142 之前不支持 `data_collection_permissions` 的提示——都是预期警告，0 errors 即可提交（只发桌面版可忽略 Android 那条）。
+5. 在 AMO 后台填名称、简短描述、详细描述（沿用第 2 节）、截图（1280×800 或 640×480）、隐私政策 URL 与支持 URL。
+
+### 8.4 后续版本更新
 
 1. 同步升级 `package.json`、`public/manifest.json` 的版本号（两处一致），并更新 README 顶部的版本徽章。
 2. 写 `.github/release-notes/v<版本>.md`；推 `v<版本>` 标签触发 GitHub Release（流程见 CONTRIBUTING.md 第 8 节）。
-3. 在两个商店后台各上传新版本的 `release/yuyi-<版本>.zip`，填写本次更新说明并重新提交审核。
+3. 在已上架的商店后台各上传新版本的 `release/yuyi-<版本>.zip`，填写本次更新说明并重新提交审核（AMO 上架后同样处理）。
 4. 若功能、权限、服务商或数据处理方式有变化，先更新第 2–4 节与隐私政策页，再上传包。
 
 ## 9. 风险与待确认
@@ -323,4 +331,5 @@ Privacy: no account, analytics or developer server; history, vocabulary and cach
 | 权限、主机权限、内置服务商变化 | 第 3 节理由、第 4 节数据披露、[隐私政策页](privacy.html) |
 | 界面或品牌变化 | 第 6 节素材重拍 |
 | 发布流程或版本号规则变化 | 第 7、8 节与 CONTRIBUTING.md 第 8 节 |
+| 浏览器兼容范围变化（新增浏览器 / 最低版本） | 第 1 节速查、第 2 节末尾的要求句、第 3–4 节权限与数据披露、根目录 `README.md` 的前置要求与徽章 |
 | 商店上架 / 审核状态变化 | 第 1 节速查、README 顶部的商店徽章与「从商店安装」小节 |

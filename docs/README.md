@@ -13,7 +13,7 @@
 | `docs/privacy.html` | 商店审核、使用者 | 隐私政策页：哪些文本会发往第三方服务、哪些数据只在本机、权限用途与联系方式；由 `.github/workflows/pages.yml` 发布到 GitHub Pages | 数据处理方式、第三方服务或权限变化时 |
 | `docs/store-listing.md` | 维护者（上架商店时） | Chrome Web Store / Microsoft Edge Add-ons 的上架文案、权限理由、隐私披露、审核测试说明、截图素材清单与提交流程 | 商店文案、权限、内置服务商或素材变化时 |
 | `docs/guide/00` | 第一次做扩展的人 | 扩展是怎么跑起来的（四个运行环境） | 架构变化时 |
-| `docs/guide/01` | 你 | 加载、调试、验证步骤（Edge / Chrome） | 加载方式/验证流程变化时 |
+| `docs/guide/01` | 你 | 加载、调试、验证步骤（Edge / Chrome / Firefox） | 加载方式/验证流程变化时 |
 | `docs/guide/02` | 你 | 代码地图与一次请求的旅程 | 文件增删、数据流变化时 |
 | `docs/guide/03` | 你 | 常见错误对照（现象 → 原因 → 解决） | 每次踩到新坑时 |
 
@@ -25,7 +25,7 @@
 
 ### 2.1 改了什么 → 同步哪份
 
-同步规则以 `AGENTS.md` §8 的对照表为准，本文档不再重复。这里只记本文档特有的：**新增 / 删除 / 改名文档**时同步上方的文档地图；文档地图变化时顺手检查 `AGENTS.md` §5 与 `CONTRIBUTING.md` 第 0 节的入口是否仍指得到。
+同步规则以 `AGENTS.md` §8 的对照表为准，本文档不再重复。这里只记本文档特有的：**新增 / 删除 / 改名文档**时同步上方的文档地图；文档地图变化时顺手检查 `AGENTS.md` §5 与 `CONTRIBUTING.md` 第 0 节的入口是否仍指得到。 跨浏览器适配变化（新增浏览器 / 替换扩展 API）时，按 `AGENTS.md` §1/§4/§9、根目录 `README.md` 的安装与加载、`CONTRIBUTING.md` 的环境与验收、`docs/design.md` 的技术架构同步，并过一遍 `docs/guide/01` 与 `docs/guide/03`。
 
 
 ### 2.2 写法约定

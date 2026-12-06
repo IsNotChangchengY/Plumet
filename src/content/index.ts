@@ -3,6 +3,7 @@ import type { PageMode } from '../storage/settings'
 import type { ShortcutAction } from '../core/shortcuts'
 import { matchShortcut } from '../core/shortcuts'
 import { handlePageCommand } from './page/translate'
+import { ext } from '../core/webext'
 import { contentShortcuts, initSelection, translateCurrentSelection } from './selection'
 
 type ContentMessage = {
@@ -103,7 +104,7 @@ function handleMessage(message: ContentMessage, sendResponse: (value: unknown) =
 }
 
 try {
-  chrome.runtime.onMessage.addListener((message: ContentMessage, _sender, sendResponse) => {
+  ext()?.runtime.onMessage.addListener((message: ContentMessage, _sender, sendResponse) => {
     return handleMessage(message, sendResponse)
   })
 } catch {

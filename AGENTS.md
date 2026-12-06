@@ -7,7 +7,7 @@
 ## 1. 项目是什么
 
 浏览器翻译扩展「羽译」：翻译、语法检查、润色、生词学习一条线。AI 负责语境与表达，传统机器翻译负责快和便宜。
-目标平台：Chromium MV3（本机装了 Edge 157 与 Chrome 158.0.8127.37，Edge 与 Chrome 都可加载验收；`public/manifest.json` 的 `minimum_chrome_version` 是 114，两家都满足）。
+目标平台：Chromium MV3 ≥ 121 与 Firefox ≥ 140（同一份 manifest 用 `background.scripts` + `browser_specific_settings.gecko` 跑事件页；本机 Edge 157、Chrome 158.0.8127.37 与 Firefox 均已加载验收）。`public/manifest.json` 的 `minimum_chrome_version` 是 121，`gecko.strict_min_version` 是 140.0。
 
 ## 2. 技术栈（不要随意换）
 
@@ -23,7 +23,7 @@ pnpm install        安装依赖
 pnpm build          构建到 dist/（三次 Vite 构建：页面 / background / content）
 pnpm dev            监听构建（改完仍需在扩展页点刷新）
 pnpm typecheck      tsc --noEmit
-pnpm test           vitest 单元测试（444 个）
+pnpm test           vitest 单元测试（460 个）
 pnpm verify         检查 dist/manifest 与页面资源引用是否完整
 pnpm package        把 dist/ 打成 release/yuyi-<版本>.zip（解压后可直接加载）
 pnpm docs:check     检查 AGENTS.md / CONTRIBUTING.md / docs 里提到的路径与链接是否还存在
@@ -46,21 +46,22 @@ $env:NODE_OPTIONS='--use-system-ca'; $env:YUYI_LIVE='1'; pnpm vitest run tests/l
 2. 加载（Edge 与 Chrome 流程相同，入口位置与按钮文案不同）：
    - Edge：打开 `edge://extensions` → 左下角「开发人员模式」→「加载解压缩的扩展」→ 选项目根下的 `dist/` 目录
    - Chrome：打开 `chrome://extensions` → 右上角「开发者模式」→「加载已解压的扩展程序」→ 选同一个 `dist/` 目录
+   - Firefox（140+）：打开 `about:debugging#/runtime/this-firefox` → 「临时载入附加组件」→ 选 `dist/manifest.json`；重启 Firefox 即失效，改完代码点「重新载入」
 3. 点工具栏的「羽 en」图标 → 图标下方弹出翻译窗口（`action.default_popup` → `src/popup/`）；图标没出现就点工具栏的拼图按钮固定
-4. Service Worker 日志：扩展卡片上的「Service Worker」→ 点「检查」（Edge 与 Chrome 相同）
-5. 改了代码：`pnpm build` → 回扩展页点该扩展的刷新按钮 → 打开的弹窗关掉重开；已打开的网页也要刷新（旧 content script 已失效）
+4. 后台日志：Chromium 扩展卡片上的「Service Worker」→「检查」；Firefox 在 `about:debugging` 的附加组件条目上点「检查」打开后台脚本 Console
+5. 改了代码：`pnpm build` → 回扩展页点该扩展的刷新按钮（Firefox 为「重新载入」）→ 打开的弹窗关掉重开；已打开的网页也要刷新（旧 content script 已失效）
 
 ## 5. 目录结构
 
 ```
-src/background/    Service Worker：唯一联网的地方；右键菜单、快捷键、端口任务；page.ts 把弹窗的网页翻译命令转给标签页
+src/background/    背景脚本（Chromium 用 Service Worker，Firefox 用事件页）：唯一联网的地方；右键菜单、快捷键、端口任务；page.ts 把弹窗的网页翻译命令转给标签页
 src/content/       Content Script：划词气泡与网页翻译；page/ 下是网页翻译（text/collect/inline/render/translate/pill），selection-hit.ts 统一读取选区（普通 Range / Shadow DOM / 输入框三种来源），scanSelectionText() 按 DOM 结构扫出选区文字并标出夹带的脚本/隐藏节点（划词守卫态用它），structure.ts 把选区周围结构（标题链 / 相邻段（评论区与聊天列表按对话顺序取上下各最多 2 条评论/消息） / 列表 / 表格；跳过站点框架）装配成有预算的上下文（读取文字时穿透 open shadowRoot，B 站评论卡这类 Web Components 也能取到相邻评论），ui-mark.ts 统一识别自己的 UI，theme.ts 是页面内 Shadow DOM 的主题变量镜像
 src/popup/         工具栏弹窗（唯一界面，340×600）：翻译/历史 tab 在头部、设置条（含润色方向）、输入框内动作（检查/润色/翻译）与右上角 × 清空、翻译本页与页面显示切换菜单
 src/options/       设置页（新标签页，顶栏 6 分类）：App.tsx 外壳与通用/翻译/词典/其它分区（其它含备份与迁移）、DictSection 词典开关与展示项、EnginesSection 引擎槽位（翻译面板多选 + 拖动/键盘排序）、ServicesSection 服务列表与详情、ShortcutSection 快捷键录制与冲突校验、test.ts 连接测试与授权
 src/learning/      生词本页面：App 统筹统计/列表/导入导出，ReviewSession 是复习台，CardList 是卡片列表，CardDictionary 是卡片内的富词条块，learning.css 是页面专用样式
 src/app/           弹窗里用的 React 组件：TranslatePanel / EnginePicker 引擎多选与排序 / DictCard 词典卡 / CheckView / PolishView / marks/MarksView / LangBar / HistoryList / PageButton / SectionTitle / useJob 统一任务 hook（翻译任务按引擎分槽）
-src/core/          与界面无关的逻辑：providers/ 引擎（services.ts 服务定义与就绪判定、labels.ts 引擎显示名（content 侧也用，不拖入 provider 实现）、ai/ 预设与 OpenAI 兼容适配、mt/ 谷歌、MyMemory、百度、微软、md5、lang-map、batch、dict/ 有道与 Free Dictionary 词典）、dictionary/ 词判断与查词缓存、收藏用的词条快照（snapshot.ts）、engine 路由、inline-markup 内联标记解析与占位符编解码、cache、lang、text、errors、messaging、check、marks、polish、shortcuts 快捷键绑定与录入规则
-src/storage/       chrome.storage.local 封装：local / settings（含导入导出）/ history / learning（卡片与 SM-2 排程、统计、导入导出）
+src/core/          与界面无关的逻辑：providers/ 引擎（services.ts 服务定义与就绪判定、labels.ts 引擎显示名（content 侧也用，不拖入 provider 实现）、ai/ 预设与 OpenAI 兼容适配、mt/ 谷歌、MyMemory、百度、微软、md5、lang-map、batch、dict/ 有道与 Free Dictionary 词典）、dictionary/ 词判断与查词缓存、收藏用的词条快照（snapshot.ts）、engine 路由、inline-markup 内联标记解析与占位符编解码、cache、lang、text、errors、messaging、check、marks、polish、shortcuts 快捷键绑定与录入规则、webext.ts（browser/chrome 命名空间适配与 contextMenus/menus 差异）
+src/storage/       扩展存储（chrome.storage.local）封装：local / settings（含导入导出）/ history / learning（卡片与 SM-2 排程、统计、导入导出）
 src/ui/            theme.css 设计变量与设置页组件、主题应用、页面跳转（openOptions 支持 hash 深链）
 public/            manifest.json、图标（原图在 assets/icon-master.png，矢量源在 assets/icon-master.svg）与 _locales/zh_CN/messages.json（manifest 的 name / description 走 __MSG_extName__ / __MSG_extDesc__，改文案改这里）
 scripts/           build.mjs（三次构建）、verify-dist.mjs（产物自检）、check-docs.mjs（文档路径自检）、package.mjs（打 zip，纯 Node 无依赖）
@@ -70,7 +71,8 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 
 ## 6. 关键设计（改代码前先理解）
 
-- **四个运行环境**：Service Worker（联网）、Content Script（读写页面 DOM）、扩展页面（弹窗 / 设置 / 生词本，可直接用 `chrome.storage`，不经过 SW）、页面本身。
+- **四个运行环境**：背景脚本（联网：Chromium 用 Service Worker，Firefox 用事件页）、Content Script（读写页面 DOM）、扩展页面（弹窗/设置/生词本）、页面本身。扩展页面可直接用扩展存储（`src/storage/local.ts` 经适配层），不需要经过背景脚本。
+- **跨浏览器适配层**：业务代码不直接写 `chrome.*`，统一走 `src/core/webext.ts` 的 `ext()`——优先 `globalThis.browser`（Firefox 与 Chrome 148+ 原生 Promise），否则 `globalThis.chrome`；判定标准是 `runtime.id` 存在。`hasExtension()` 供「非扩展环境退内存」用。`contextMenus` 在 Firefox 叫 `menus`（别名），用 `menusApi()` 取、`clearMenus(done)` 包掉 Promise 与回调两种签名。manifest 一份清单同时声明 `background.service_worker` 与 `background.scripts`：Chromium 用 SW、Firefox 用事件页，所以 `minimum_chrome_version` 抬到 121（更早的 Chrome 拒绝带 `scripts` 的 MV3）。Firefox 事件页空闲约 30 秒会卸载且 Port 不保活，`jobs.ts` 在任务表非空时每 20 秒调一次 `runtime.getPlatformInfo()` 重置空闲计时，任务清空即停；Port 消息进 `handleJobMessage` 前先过 `isJobRequest()`，未知 `kind` 或空 `requestId` 不得建任务，否则 keepalive 会把事件页永久钉住。
 - **入口**：只有 `action.default_popup`（`src/popup/`，340×600，点到别处即关）；manifest 里没有 `side_panel`，右键菜单只有「翻译选中内容 / 翻译此页」。设置页与生词本是独立标签页，页翻译命令由弹窗底部 `PageButton` 发出：左段是「翻译本页 / 取消 N/M / 重译本页」，已译页面多一枚「还原本页」分段；右段箭头向上弹出「网页翻译设置」菜单（「双语显示 / 覆盖原文」按当前页面实时切换，不重发请求），点菜单外关闭。输入框右上角 × 清输入、结果与收藏态并聚焦回输入框；弹窗打开及从历史 tab 切回翻译都会聚焦输入框。
 - **Content Script 不能跨域 fetch**：MV3 里 fetch 受页面 CORS 约束，所有翻译请求必须走 SW（`chrome.runtime.connect({name:'yuyi'})` 的 Port 协议，见 `src/core/messaging.ts`）。SW 收到 `translate` 任务后边收边 `delta`、结束发 `done`、失败发 `error`；请求 ID 由界面生成，用 `requestId` 对齐。
 - **引擎路由**：翻译面板存有序数组 `translateEngines`（至少一个，第一位是主引擎 `primaryTranslateEngine()`；`EnginePicker` 支持拖动把手或聚焦后 ↑/↓ 排序，顺序即结果卡顺序，弹窗与设置页共用）；网页翻译 / 检查 / 润色三个槽位（`pageEngine` / `checkEngine` / `polishEngine`）各存一个引擎 id（`ai:<providerId>`、`mt:baidu`、`mt:microsoft`、`mt:google-free`、`mt:mymemory`）→ `resolveEngine()`。多引擎时 `jobs.ts` 按 `TranslateJobRequest.engineIds` 并发、`delta` 带 `engineId`、每引擎回一条 `engineDone`（成功带译文，失败带 code/message），`done` 取第一个成功结果且历史只记一条；划词把整个 `translateEngines` 当 `engineIds` 传下去，网页翻译不传、只跑主引擎。content 侧算引擎名用 `providers/labels.ts` 的 `engineLabelOf()`，**别 import `registry.ts`**（会把 provider 实现一起拖进 content bundle）。**没有失败降级**：未配置或运行失败直接报 `config` / 原始错误（多引擎里只影响那一张卡），是否可用由 `services.ts` 的 `missingMtFields()` / `aiProviderMissing()` 统一判定，UI 与运行时共用。
@@ -131,6 +133,15 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 
 ### 构建、环境与发布
 - **content script 必须 IIFE**：`scripts/build.mjs` 里单独用 `formats:['iife']` 打包成 `dist/content.js`；写 ESM import 会加载失败。
+- **Firefox 用事件页、不用 Service Worker**：Firefox 不支持 `background.service_worker`（bug 1573659），只认 `background.scripts`；`public/manifest.json` 同时写两个键，Chromium ≥ 121 忽略 `scripts`、Firefox 忽略 `service_worker`（`web-ext lint` 会对 `service_worker` 报 BACKGROUND_SERVICE_WORKER_IGNORED 警告，另有 Firefox for Android 142 之前不识别 `data_collection_permissions` 的提示，均属预期）。Firefox 事件页约 30 秒空闲卸载（`extensions.background.idle.timeout` 默认 30000ms），**打开的 Port 不能保活**；流式任务期间靠 `jobs.ts` 的 20 秒扩展 API 调用续命，否则长请求会被腰斩。
+- **Firefox 的 `chrome.*` 是回调风格、不返回 Promise**：`await chrome.storage.local.get()` 在 Firefox 拿到 `undefined`；适配层优先 `browser.*`（原生 Promise），Chrome 121–147 只有 `chrome.*` 但已 Promise 化。`contextMenus` 在 Firefox 是 `menus`（`contextMenus` 是别名），`removeAll()` 在 `browser` 下返回 Promise、在 `chrome` 下走回调，统一由 `clearMenus()` 处理。
+- **Firefox 上 `Alt+T` / `Alt+P` 可能被菜单快捷键抢走**：Firefox 菜单栏 Tools 的 accesskey 是 Alt+T、Page 是 Alt+P，manifest 的 `suggested_key` 能通过 Firefox 的快捷键校验（Alt + 单字母合法）；按键被菜单截走时让用户去设置页改自定义键（content 的 keydown 路径不依赖 manifest）。
+- **Firefox MV3 签名与数据同意**：`browser_specific_settings.gecko.id` 是必需项（AMO 不分配 id），`strict_min_version` 写 `140.0`；`data_collection_permissions.required` 必须声明实际外发数据——羽译把选中文字 / 网页正文 / 页面标题与 URL 发给用户配置的翻译与 AI 服务，因此填 `websiteContent` + `browsingActivity`，没有可选项所以不写 `optional`。`minimum_chrome_version` 只对 Chromium 生效，Firefox 会忽略不认识的 manifest 键。
+- **后台 Port 消息必须先过 `isJobRequest()`**：`jobs.ts` 的 `handleJobMessage` 以前只校验 `kind` 是字符串，未知 `kind` 或空 `requestId` 也会 `jobs.set()` + `ensureKeepAlive()`，留下永不执行、永不删除的任务——Firefox 事件页被 20 秒一次的 `runtime.getPlatformInfo()` 永久钉住，Chromium 的 Service Worker 也白耗电。现在 `src/core/messaging.ts` 的 `isJobRequest()` 按 `kind` 白名单与各自必填字段校验，`background/index.ts` 与 `jobs.ts` 都先过它；新增请求类型必须同时补 `isJobRequest()` 分支与 `tests/messaging.test.ts` 用例。
+- **连接测试的 `port.onDisconnect` 必须 settle**：`src/options/test.ts` 的 `runTest` 以前在 `onDisconnect` 里只 `clearTimeout`，后台提前断开时 Promise 既不 resolve 也不 reject，设置页「测试连接」永远转圈。现在用 `settled` 标志 + `settle(action)` 统一收尾（置位、清定时器、断开端口、再 resolve/reject），超时 / `testDone` / `error` / `onDisconnect` / `postMessage` 抛错五条路径都走它；回归测试见 `tests/options-test.test.ts`。
+- **存储写失败不能把已成功的翻译变成 error**：`jobs.ts` 的 `recordHistory()` 与 `cache.ts` 的 `flush()` / `ensureLoaded()` 都吞掉存储异常——翻译已成功回包，只因 `chrome.storage.local` 写失败（Firefox 走 `browser.*` 的 Promise）又发一条 error，用户会以为翻译失败。`clearCache()` 是例外：用户主动清缓存，失败要能看见。别把这份容错推广到设置 / 生词本等「写成功即成功」的路径。
+- **`useJob` 的 `run()` catch 要清 `portRef`**：`postMessage` 抛错时端口可能已经死了，旧代码只置 error 不清 `portRef.current`，下一次请求复用坏端口再报一次「无法连接到扩展后台」。现在 catch 里先 `portRef.current = null` 再置 error。
+- **异步 `sendResponse` 要接住异常**：`background/page.ts` 的 `void forwardPageCommand(message).then(sendResponse)` 在消息通道提前关闭时 `sendResponse` 会抛错，变成 unhandled rejection；链尾必须补 `.catch(() => undefined)`。
 - **SW 约 30 秒空闲会被回收**：长流式请求期间 Port 保活；界面重开后靠 `history.v1` 恢复，不依赖 SW 内存。
 - **Vite 8（Rolldown）的 `manualChunks` 只接受函数**，对象写法会构建失败。
 - **本机 Node 直连谷歌报 `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`**（MITM 代理）：联网测试要 `NODE_OPTIONS=--use-system-ca`；偶发 502/504 重试即可。**happy-dom 会做 CORS 拦截**，联网测试必须 `// @vitest-environment node`。
@@ -222,7 +233,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 
 机器门禁：`pnpm check` 全绿（类型 + 单测 + 构建 + verify + docs:check）。人工冒烟（人类贡献者的最低集见 `CONTRIBUTING.md` 第 7 节，冲突时以本节为准）：
 
-1. 重新加载扩展（Edge / Chrome 手动加载 `dist/`，见 §4）。弹窗：中英双向、多引擎结果卡顺序与拖动排序、词典卡与发音、复制/收藏/清空、历史切回后聚焦。
+1. 重新加载扩展（Edge / Chrome / Firefox（140+）手动加载 `dist/`，见 §4）。弹窗：中英双向、多引擎结果卡顺序与拖动排序、词典卡与发音、复制/收藏/清空、历史切回后聚焦。
 2. 检查 / 润色：三视图、忽略变灰、终稿；润色合并视图与纯净稿、再来一版。
 3. 设置页：6 分类切换与刷新保持、主题/目标语言生效、快捷键录制/冲突/清除/恢复默认；备份导出（不含密钥与加密信封字段、导入密码错误提示）；服务添加/测试/授权/删除、引擎槽位可用性。
 4. 划词：普通页/输入框/contenteditable/Shadow DOM/iframe 都能出图标；单/多引擎结果卡；窄气泡不换行；拖选复制与 `::selection` 高亮；隐藏内容 guard 态；上下文邻居与「扩上下文」；`Esc` 关闭。
@@ -233,4 +244,4 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 
 ## 11. 路线图状态
 
-已完成：M0–M7（骨架、服务商层 + 设置页、检查 / 润色、划词、网页翻译、学习 + 打包、多服务 + 设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑、设置导入导出。各里程碑的范围与验收、后续计划见 `docs/design.md` 的「里程碑与状态」表（本文只留这份摘要）。
+已完成：M0–M7（骨架、服务商层 + 设置页、检查 / 润色、划词、网页翻译、学习 + 打包、多服务 + 设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑、设置导入导出、Firefox 140+ 兼容（代码、addons-linter 与 Firefox 真机验收均已通过）。各里程碑的范围与验收、后续计划见 `docs/design.md` 的「里程碑与状态」表（本文只留这份摘要）。

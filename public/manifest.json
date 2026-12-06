@@ -4,7 +4,16 @@
   "version": "1.0.0",
   "description": "__MSG_extDesc__",
   "default_locale": "zh_CN",
-  "minimum_chrome_version": "114",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "yuyi@plumet.dev",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["websiteContent", "browsingActivity"]
+      }
+    }
+  },
+  "minimum_chrome_version": "121",
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -35,6 +44,7 @@
   ],
   "background": {
     "service_worker": "background.js",
+    "scripts": ["background.js"],
     "type": "module"
   },
   "action": {

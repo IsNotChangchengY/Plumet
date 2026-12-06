@@ -13,6 +13,7 @@ import type {
   TranslateJobRequest,
 } from '../core/messaging'
 import { isJobEvent, YUYI_PORT } from '../core/messaging'
+import { ext } from '../core/webext'
 
 export type JobKind = 'translate' | 'check' | 'polish' | 'dict'
 
@@ -157,7 +158,9 @@ export function useJob(): {
 
   const ensurePort = useCallback((): chrome.runtime.Port => {
     if (portRef.current) return portRef.current
-    const port = chrome.runtime.connect({ name: YUYI_PORT })
+    const api = ext()
+    if (!api) throw new Error('no-extension')
+    const port = api.runtime.connect({ name: YUYI_PORT })
     port.onMessage.addListener((event: unknown) => {
       if (!isJobEvent(event)) return
       if (event.requestId !== requestIdRef.current) return
@@ -300,6 +303,7 @@ export function useJob(): {
         }
         return true
       } catch {
+        portRef.current = null
         setState({
           status: 'error',
           kind: input.kind,
