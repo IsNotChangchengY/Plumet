@@ -4,6 +4,7 @@ import { clearMenus, ext, menusApi } from '../core/webext'
 import { loadSettings } from '../storage/settings'
 import { handleJobMessage, removePort } from './jobs'
 import { setupPageRouter } from './page'
+import { setupUpdateRouter } from './update'
 
 function setupMenus(): void {
   const menus = menusApi()
@@ -58,6 +59,7 @@ if (api) {
   })
 
   setupPageRouter()
+  setupUpdateRouter()
 
   api.commands.onCommand.addListener((command, tab) => {
     const tabId = tab?.id

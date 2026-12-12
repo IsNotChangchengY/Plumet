@@ -190,6 +190,28 @@ export function isJobRequest(value: unknown): value is JobRequest {
   return kind === 'cancel'
 }
 
+export type UpdateCheckRequest = {
+  type: 'yuyi:check-update'
+}
+
+export type UpdateCheckResponse = {
+  latestVersion: string | null
+  releaseUrl: string | null
+}
+
+export function isUpdateCheckRequest(value: unknown): value is UpdateCheckRequest {
+  if (!value || typeof value !== 'object') return false
+  return (value as { type?: unknown }).type === 'yuyi:check-update'
+}
+
+export function isUpdateCheckResponse(value: unknown): value is UpdateCheckResponse {
+  if (!value || typeof value !== 'object') return false
+  const record = value as { latestVersion?: unknown; releaseUrl?: unknown }
+  const missing = record.latestVersion === null && record.releaseUrl === null
+  const present = typeof record.latestVersion === 'string' && typeof record.releaseUrl === 'string'
+  return missing || present
+}
+
 export type PageState = {
   state: 'idle' | 'running' | 'done' | 'error' | 'cancelled'
   done: number

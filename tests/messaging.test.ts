@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isJobRequest } from '../src/core/messaging'
+import { isJobRequest, isUpdateCheckRequest, isUpdateCheckResponse } from '../src/core/messaging'
 
 describe('isJobRequest', () => {
   it('接受字段完整的翻译请求', () => {
@@ -47,5 +47,25 @@ describe('isJobRequest', () => {
     expect(isJobRequest({ kind: 'cancel' })).toBe(false)
     expect(isJobRequest(null)).toBe(false)
     expect(isJobRequest('translate')).toBe(false)
+  })
+})
+
+describe('版本检查消息', () => {
+  it('只认领版本检查请求', () => {
+    expect(isUpdateCheckRequest({ type: 'yuyi:check-update' })).toBe(true)
+    expect(isUpdateCheckRequest({ type: 'other' })).toBe(false)
+    expect(isUpdateCheckRequest(null)).toBe(false)
+    expect(isUpdateCheckRequest('yuyi:check-update')).toBe(false)
+  })
+
+  it('响应要么带完整版本与地址，要么都是 null', () => {
+    expect(
+      isUpdateCheckResponse({ latestVersion: '1.0.1', releaseUrl: 'https://github.com/IsNotChangchengy/Plumet/releases/tag/v1.0.1' }),
+    ).toBe(true)
+    expect(isUpdateCheckResponse({ latestVersion: null, releaseUrl: null })).toBe(true)
+    expect(isUpdateCheckResponse({ latestVersion: '1.0.1', releaseUrl: null })).toBe(false)
+    expect(isUpdateCheckResponse({ latestVersion: null })).toBe(false)
+    expect(isUpdateCheckResponse({ latestVersion: 1, releaseUrl: 'https://github.com' })).toBe(false)
+    expect(isUpdateCheckResponse(undefined)).toBe(false)
   })
 })

@@ -23,7 +23,7 @@ pnpm install        安装依赖
 pnpm build          构建到 dist/（三次 Vite 构建：页面 / background / content）
 pnpm dev            监听构建（改完仍需在扩展页点刷新）
 pnpm typecheck      tsc --noEmit
-pnpm test           vitest 单元测试（460 个）
+pnpm test           vitest 单元测试（466 个）
 pnpm verify         检查 dist/manifest 与页面资源引用是否完整
 pnpm package        把 dist/ 打成 release/yuyi-<版本>.zip（解压后可直接加载）
 pnpm docs:check     检查 AGENTS.md / CONTRIBUTING.md / docs 里提到的路径与链接是否还存在
@@ -54,15 +54,15 @@ $env:NODE_OPTIONS='--use-system-ca'; $env:YUYI_LIVE='1'; pnpm vitest run tests/l
 ## 5. 目录结构
 
 ```
-src/background/    背景脚本（Chromium 用 Service Worker，Firefox 用事件页）：唯一联网的地方；右键菜单、快捷键、端口任务；page.ts 把弹窗的网页翻译命令转给标签页
+src/background/    背景脚本（Chromium 用 Service Worker，Firefox 用事件页）：唯一联网的地方；右键菜单、快捷键、端口任务；page.ts 把弹窗的网页翻译命令转给标签页；update.ts 经 GitHub Releases 公开接口检查新版本（6 小时缓存、失败静默）
 src/content/       Content Script：划词气泡与网页翻译；page/ 下是网页翻译（text/collect/inline/render/translate/pill），selection-hit.ts 统一读取选区（普通 Range / Shadow DOM / 输入框三种来源），scanSelectionText() 按 DOM 结构扫出选区文字并标出夹带的脚本/隐藏节点（划词守卫态用它），structure.ts 把选区周围结构（标题链 / 相邻段（评论区与聊天列表按对话顺序取上下各最多 2 条评论/消息） / 列表 / 表格；跳过站点框架）装配成有预算的上下文（读取文字时穿透 open shadowRoot，B 站评论卡这类 Web Components 也能取到相邻评论），ui-mark.ts 统一识别自己的 UI，theme.ts 是页面内 Shadow DOM 的主题变量镜像
 src/popup/         工具栏弹窗（唯一界面，340×600）：翻译/历史 tab 在头部、设置条（含润色方向）、输入框内动作（检查/润色/翻译）与右上角 × 清空、翻译本页与页面显示切换菜单
-src/options/       设置页（新标签页，顶栏 6 分类）：App.tsx 外壳与通用/翻译/词典/其它分区（其它含备份与迁移）、DictSection 词典开关与展示项、EnginesSection 引擎槽位（翻译面板多选 + 拖动/键盘排序）、ServicesSection 服务列表与详情、ShortcutSection 快捷键录制与冲突校验、test.ts 连接测试与授权
+src/options/       设置页（新标签页，顶栏 6 分类）：App.tsx 外壳与通用/翻译/词典/其它分区（其它含备份与迁移）、DictSection 词典开关与展示项、EnginesSection 引擎槽位（翻译面板多选 + 拖动/键盘排序）、ServicesSection 服务列表与详情、ShortcutSection 快捷键录制与冲突校验、test.ts 连接测试与授权、update.ts 发起版本检查
 src/learning/      生词本页面：App 统筹统计/列表/导入导出，ReviewSession 是复习台，CardList 是卡片列表，CardDictionary 是卡片内的富词条块，learning.css 是页面专用样式
 src/app/           弹窗里用的 React 组件：TranslatePanel / EnginePicker 引擎多选与排序 / DictCard 词典卡 / CheckView / PolishView / marks/MarksView / LangBar / HistoryList / PageButton / SectionTitle / useJob 统一任务 hook（翻译任务按引擎分槽）
-src/core/          与界面无关的逻辑：providers/ 引擎（services.ts 服务定义与就绪判定、labels.ts 引擎显示名（content 侧也用，不拖入 provider 实现）、ai/ 预设与 OpenAI 兼容适配、mt/ 谷歌、MyMemory、百度、微软、md5、lang-map、batch、dict/ 有道与 Free Dictionary 词典）、dictionary/ 词判断与查词缓存、收藏用的词条快照（snapshot.ts）、engine 路由、inline-markup 内联标记解析与占位符编解码、cache、lang、text、errors、messaging、check、marks、polish、shortcuts 快捷键绑定与录入规则、webext.ts（browser/chrome 命名空间适配与 contextMenus/menus 差异）
+src/core/          与界面无关的逻辑：providers/ 引擎（services.ts 服务定义与就绪判定、labels.ts 引擎显示名（content 侧也用，不拖入 provider 实现）、ai/ 预设与 OpenAI 兼容适配、mt/ 谷歌、MyMemory、百度、微软、md5、lang-map、batch、dict/ 有道与 Free Dictionary 词典）、dictionary/ 词判断与查词缓存、收藏用的词条快照（snapshot.ts）、engine 路由、inline-markup 内联标记解析与占位符编解码、cache、lang、text、errors、messaging、updates 版本比较、check、marks、polish、shortcuts 快捷键绑定与录入规则、webext.ts（browser/chrome 命名空间适配与 contextMenus/menus 差异）
 src/storage/       扩展存储（chrome.storage.local）封装：local / settings（含导入导出）/ history / learning（卡片与 SM-2 排程、统计、导入导出）
-src/ui/            theme.css 设计变量与设置页组件、主题应用、页面跳转（openOptions 支持 hash 深链）
+src/ui/            theme.css 设计变量与设置页组件、主题应用、页面跳转（openOptions 支持 hash 深链）、version.ts 读扩展版本号
 public/            manifest.json、图标（原图在 assets/icon-master.png，矢量源在 assets/icon-master.svg）与 _locales/zh_CN/messages.json（manifest 的 name / description 走 __MSG_extName__ / __MSG_extDesc__，改文案改这里）
 scripts/           build.mjs（三次构建）、verify-dist.mjs（产物自检）、check-docs.mjs（文档路径自检）、package.mjs（打 zip，纯 Node 无依赖）
 tests/             vitest 单测 + 可选真实网络测试
@@ -74,6 +74,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 - **四个运行环境**：背景脚本（联网：Chromium 用 Service Worker，Firefox 用事件页）、Content Script（读写页面 DOM）、扩展页面（弹窗/设置/生词本）、页面本身。扩展页面可直接用扩展存储（`src/storage/local.ts` 经适配层），不需要经过背景脚本。
 - **跨浏览器适配层**：业务代码不直接写 `chrome.*`，统一走 `src/core/webext.ts` 的 `ext()`——优先 `globalThis.browser`（Firefox 与 Chrome 148+ 原生 Promise），否则 `globalThis.chrome`；判定标准是 `runtime.id` 存在。`hasExtension()` 供「非扩展环境退内存」用。`contextMenus` 在 Firefox 叫 `menus`（别名），用 `menusApi()` 取、`clearMenus(done)` 包掉 Promise 与回调两种签名。manifest 一份清单同时声明 `background.service_worker` 与 `background.scripts`：Chromium 用 SW、Firefox 用事件页，所以 `minimum_chrome_version` 抬到 121（更早的 Chrome 拒绝带 `scripts` 的 MV3）。Firefox 事件页空闲约 30 秒会卸载且 Port 不保活，`jobs.ts` 在任务表非空时每 20 秒调一次 `runtime.getPlatformInfo()` 重置空闲计时，任务清空即停；Port 消息进 `handleJobMessage` 前先过 `isJobRequest()`，未知 `kind` 或空 `requestId` 不得建任务，否则 keepalive 会把事件页永久钉住。
 - **入口**：只有 `action.default_popup`（`src/popup/`，340×600，点到别处即关）；manifest 里没有 `side_panel`，右键菜单只有「翻译选中内容 / 翻译此页」。设置页与生词本是独立标签页，页翻译命令由弹窗底部 `PageButton` 发出：左段是「翻译本页 / 取消 N/M / 重译本页」，已译页面多一枚「还原本页」分段；右段箭头向上弹出「网页翻译设置」菜单（「双语显示 / 覆盖原文」按当前页面实时切换，不重发请求），点菜单外关闭。输入框右上角 × 清输入、结果与收藏态并聚焦回输入框；弹窗打开及从历史 tab 切回翻译都会聚焦输入框。
+- **版本检查**：设置页顶栏在分类右侧始终显示当前版本（`extensionVersion()` 读 `runtime.getManifest().version`），打开设置页时经后台 `runtime.sendMessage({type:'yuyi:check-update'})` 问最新版本。SW 是唯一联网处：`background/update.ts` 用 `fetch` 读 GitHub `releases/latest`（10 秒超时），`core/updates.ts` 只按数字段比较（忽略 `v` 前缀与预发布后缀），快照写 `chrome.storage.local` 的 `update.v1`、6 小时内直接复用；失败静默回退到快照。只有比本机新才回 `{latestVersion, releaseUrl}`，设置页在原位渲染高亮「新版本 vX.Y.Z」，点击标签在新标签页打开 Release 说明（`target="_blank"` + `rel="noreferrer"`）。GitHub 公开接口带 CORS 通配头，**不申请 `api.github.com` 主机权限**；它是普通一次性消息，不要塞进 Port 任务（无需 keepalive），请求/响应由 `isUpdateCheckRequest()` / `isUpdateCheckResponse()` 双向校验。
 - **Content Script 不能跨域 fetch**：MV3 里 fetch 受页面 CORS 约束，所有翻译请求必须走 SW（`chrome.runtime.connect({name:'yuyi'})` 的 Port 协议，见 `src/core/messaging.ts`）。SW 收到 `translate` 任务后边收边 `delta`、结束发 `done`、失败发 `error`；请求 ID 由界面生成，用 `requestId` 对齐。
 - **引擎路由**：翻译面板存有序数组 `translateEngines`（至少一个，第一位是主引擎 `primaryTranslateEngine()`；`EnginePicker` 支持拖动把手或聚焦后 ↑/↓ 排序，顺序即结果卡顺序，弹窗与设置页共用）；网页翻译 / 检查 / 润色三个槽位（`pageEngine` / `checkEngine` / `polishEngine`）各存一个引擎 id（`ai:<providerId>`、`mt:baidu`、`mt:microsoft`、`mt:google-free`、`mt:mymemory`）→ `resolveEngine()`。多引擎时 `jobs.ts` 按 `TranslateJobRequest.engineIds` 并发、`delta` 带 `engineId`、每引擎回一条 `engineDone`（成功带译文，失败带 code/message），`done` 取第一个成功结果且历史只记一条；划词把整个 `translateEngines` 当 `engineIds` 传下去，网页翻译不传、只跑主引擎。content 侧算引擎名用 `providers/labels.ts` 的 `engineLabelOf()`，**别 import `registry.ts`**（会把 provider 实现一起拖进 content bundle）。**没有失败降级**：未配置或运行失败直接报 `config` / 原始错误（多引擎里只影响那一张卡），是否可用由 `services.ts` 的 `missingMtFields()` / `aiProviderMissing()` 统一判定，UI 与运行时共用。
 - **语言方向（智能目标语言）**：`settings.targetLang` 可以是 `smart`（默认值）：其他语言译成中文、中文译成英文，判据是 `src/core/lang.ts` 的 `detectLang()`（按书写系统占比，假名优先、韩文比例优先于汉字，所以日语韩语不会被当成中文）。解析一律在客户端做：弹窗与划词在发请求前解析，网页翻译**整页只解析一次**（前 12 段拼样本）后用同一个值做跳过判断、分批与 `span[lang]`；`jobs.ts` 只做兜底。
@@ -235,7 +236,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 
 1. 重新加载扩展（Edge / Chrome / Firefox（140+）手动加载 `dist/`，见 §4）。弹窗：中英双向、多引擎结果卡顺序与拖动排序、词典卡与发音、复制/收藏/清空、历史切回后聚焦。
 2. 检查 / 润色：三视图、忽略变灰、终稿；润色合并视图与纯净稿、再来一版。
-3. 设置页：6 分类切换与刷新保持、主题/目标语言生效、快捷键录制/冲突/清除/恢复默认；备份导出（不含密钥与加密信封字段、导入密码错误提示）；服务添加/测试/授权/删除、引擎槽位可用性。
+3. 设置页：6 分类切换与刷新保持、顶栏当前版本与有新版时的高亮标签、主题/目标语言生效、快捷键录制/冲突/清除/恢复默认；备份导出（不含密钥与加密信封字段、导入密码错误提示）；服务添加/测试/授权/删除、引擎槽位可用性。
 4. 划词：普通页/输入框/contenteditable/Shadow DOM/iframe 都能出图标；单/多引擎结果卡；窄气泡不换行；拖选复制与 `::selection` 高亮；隐藏内容 guard 态；上下文邻居与「扩上下文」；`Esc` 关闭。
 5. 网页翻译：本页按钮自动关弹窗、双语/仅译文实时切换、还原无残留；取消/懒加载补译/缓存命中；失败路径无降级、只重试失败批次。
 6. 深浅色各过一遍弹窗、气泡、状态条、设置页，逐条对照 `docs/ui-design.md` 第 10 节。

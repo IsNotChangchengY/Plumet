@@ -1669,6 +1669,40 @@ select option:checked {
   font-size: 11.5px;
 }
 
+.topbar .version {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.topbar .version-update {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.topbar .version-update:hover {
+  background: color-mix(in srgb, var(--brand) 20%, transparent);
+}
+
+.topbar .version-update:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 .cat-head {
   display: flex;
   align-items: center;

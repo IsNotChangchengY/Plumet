@@ -89,6 +89,10 @@ AI 服务与机器翻译可勾选多个并拖动排序，同一句按顺序并�
 </p>
 <p align="center"><sub>勾选多个引擎，同一句按顺序各出一张结果卡</sub></p>
 
+### 版本提示
+
+设置页顶栏一直显示当前版本号；检测到新版本时，紧挨着多一枚高亮的「新版本 vX.Y.Z」标签，点它打开这一版的更新说明。检查最多每 6 小时一次，失败时静默，不打断使用。
+
 ### 从商店安装
 
 - **Microsoft Edge**：已上架 [Microsoft Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa)，点「获取」即可安装，后续版本由商店自动更新。

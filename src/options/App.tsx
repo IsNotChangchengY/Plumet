@@ -18,6 +18,7 @@ import { engineReadiness, listEngines } from '../core/providers/registry'
 import { LANGUAGES, SMART_TARGET_LANG, TARGET_LANGUAGES } from '../core/lang'
 import { clearCache } from '../core/cache'
 import { clearDictionaryCache } from '../core/dictionary/lookup'
+import { isNewerVersion } from '../core/updates'
 import { clearHistory } from '../storage/history'
 import { applyTheme } from '../ui/apply-theme'
 import { extensionVersion } from '../ui/version'
@@ -26,6 +27,7 @@ import { DictSection } from './DictSection'
 import { EnginesSection } from './EnginesSection'
 import { ServicesSection } from './ServicesSection'
 import { ShortcutSection } from './ShortcutSection'
+import { requestUpdateCheck } from './update'
 
 const TABS = [
   { id: 'general', label: '通用' },
@@ -64,6 +66,7 @@ export default function App() {
   const initial = useMemo(readHash, [])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [savedAt, setSavedAt] = useState<number | null>(null)
+  const [update, setUpdate] = useState<{ version: string; url: string } | null>(null)
   const [notice, setNotice] = useState('')
   const [tab, setTab] = useState<Tab>(initial.tab)
   const [detail, setDetail] = useState(initial.detail)
@@ -84,6 +87,14 @@ export default function App() {
 
   useEffect(() => {
     void loadSettings().then(setSettings)
+  }, [])
+
+  useEffect(() => {
+    void requestUpdateCheck().then((result) => {
+      if (!result?.latestVersion || !result.releaseUrl) return
+      if (!isNewerVersion(result.latestVersion, extensionVersion())) return
+      setUpdate({ version: result.latestVersion, url: result.releaseUrl })
+    })
   }, [])
 
   useEffect(() => {
@@ -258,6 +269,7 @@ export default function App() {
   }
 
   const savedText = savedAt ? `已自动保存 ${new Date(savedAt).toLocaleTimeString('zh-CN')}` : '修改后自动保存'
+  const version = extensionVersion()
   const badge = slotsBadge(settings)
   const passwordTooShort = exportPassword.trim().length < SETTINGS_MIN_PASSWORD_CHARS
   const passwordsDiffer = exportPassword !== exportPasswordConfirm
@@ -285,6 +297,20 @@ export default function App() {
               </button>
             ))}
           </nav>
+          <span className="version">
+            v{version}
+            {update ? (
+              <a
+                className="version-update"
+                href={update.url}
+                target="_blank"
+                rel="noreferrer"
+                title={`发现新版本 v${update.version}，点击查看更新说明`}
+              >
+                新版本 v{update.version}
+              </a>
+            ) : null}
+          </span>
           <span className="spacer" />
           <span className="save">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -550,7 +576,7 @@ export default function App() {
               <SectionTitle icon="info">关于</SectionTitle>
               <div className="kv-row">
                 <span className="k">版本</span>
-                <span className="d">v{extensionVersion()} · Chromium MV3</span>
+                <span className="d">v{version} · Chromium MV3</span>
               </div>
             </section>
           </>
