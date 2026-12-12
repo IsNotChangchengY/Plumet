@@ -140,7 +140,7 @@ pnpm package
 ```text
 src/background/   背景脚本（Chrome Service Worker / Firefox 事件页）：唯一联网方，消息路由、缓存、历史与任务表
 src/content/      Content Script：划词气泡、守卫态与网页翻译（不引 React）
-src/popup/        工具栏弹窗（唯一界面，340×600）：翻译 / 检查 / 润色 / 历史
+src/popup/        工具栏弹窗（唯一界面，默认 340×600，设置里可改宽高）：翻译 / 检查 / 润色 / 历史
 src/options/      设置页（新标签页）：通用 / 翻译 / 词典 / 引擎 / 服务 / 其它
 src/learning/     生词本页面：统计、卡片列表、复习台
 src/app/          弹窗里复用的 React 组件
