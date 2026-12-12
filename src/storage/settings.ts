@@ -66,6 +66,8 @@ export type Settings = {
   dictionary: DictionarySettings
   aiProviders: AiProviderConfig[]
   theme: ThemeMode
+  popupWidth: number
+  popupHeight: number
   selectionTrigger: SelectionTrigger
   selectionContextChars: number
   selectionContextScope: ContextScope
@@ -91,6 +93,11 @@ export const SETTINGS_MIN_PASSWORD_CHARS = 8
 export const SETTINGS_FILE_MAX_BYTES = 2 * 1024 * 1024
 
 export const SETTINGS_MAX_CIPHERTEXT_CHARS = 4 * 1024 * 1024
+
+export const POPUP_WIDTH_MIN = 320
+export const POPUP_WIDTH_MAX = 800
+export const POPUP_HEIGHT_MIN = 400
+export const POPUP_HEIGHT_MAX = 600
 
 export const MAX_AI_PROVIDERS = 50
 export const MAX_GLOSSARY_ENTRIES = 500
@@ -124,6 +131,8 @@ const SETTINGS_SHAPE_KEYS = [
   'dictionary',
   'aiProviders',
   'theme',
+  'popupWidth',
+  'popupHeight',
   'selectionTrigger',
   'selectionContextChars',
   'selectionContextScope',
@@ -201,6 +210,8 @@ export const DEFAULT_SETTINGS: Settings = {
   dictionary: defaultDictionary(),
   aiProviders: [],
   theme: 'auto',
+  popupWidth: 340,
+  popupHeight: 600,
   selectionTrigger: 'icon',
   selectionContextChars: 600,
   selectionContextScope: 'section',
@@ -398,6 +409,18 @@ export function normalizeSettings(raw: unknown): Settings {
     sourceLang: asSourceLang(stored.sourceLang),
     targetLang: asTargetLang(stored.targetLang),
     theme: asTheme(stored.theme),
+    popupWidth: asClampedInteger(
+      stored.popupWidth,
+      POPUP_WIDTH_MIN,
+      POPUP_WIDTH_MAX,
+      DEFAULT_SETTINGS.popupWidth,
+    ),
+    popupHeight: asClampedInteger(
+      stored.popupHeight,
+      POPUP_HEIGHT_MIN,
+      POPUP_HEIGHT_MAX,
+      DEFAULT_SETTINGS.popupHeight,
+    ),
     selectionTrigger: asSelectionTrigger(stored.selectionTrigger),
     selectionContextChars: asClampedInteger(
       stored.selectionContextChars,

@@ -6,6 +6,7 @@ import {
   MAX_GLOSSARY_ENTRIES,
   MAX_POLISH_CHIPS,
   MAX_TRANSLATE_ENGINES,
+  POPUP_WIDTH_MAX,
   SETTINGS_FILE_MAX_BYTES,
   SETTINGS_FILE_VERSION,
   SETTINGS_KDF_ITERATIONS,
@@ -163,6 +164,8 @@ describe('normalizeSettings', () => {
       pageMode: 'side',
       historyEnabled: 'yes',
       historyLimit: -5,
+      popupWidth: 5000,
+      popupHeight: 'tall',
       pageEngine: 42,
     })
     expect(bad.sourceLang).toBe('auto')
@@ -170,6 +173,8 @@ describe('normalizeSettings', () => {
     expect(bad.theme).toBe('auto')
     expect(bad.selectionTrigger).toBe('icon')
     expect(bad.selectionContextChars).toBe(2000)
+    expect(bad.popupWidth).toBe(POPUP_WIDTH_MAX)
+    expect(bad.popupHeight).toBe(DEFAULT_SETTINGS.popupHeight)
     expect(bad.selectionContextScope).toBe('section')
     expect(bad.pageMode).toBe('bilingual')
     expect(bad.historyEnabled).toBe(true)
@@ -186,6 +191,8 @@ describe('normalizeSettings', () => {
       pageMode: 'replace',
       historyEnabled: false,
       historyLimit: 50,
+      popupWidth: 420,
+      popupHeight: 480,
       pageEngine: 'mt:baidu',
     })
     expect(good.sourceLang).toBe('en')
@@ -193,6 +200,8 @@ describe('normalizeSettings', () => {
     expect(good.theme).toBe('dark')
     expect(good.selectionTrigger).toBe('shortcut')
     expect(good.selectionContextChars).toBe(900)
+    expect(good.popupWidth).toBe(420)
+    expect(good.popupHeight).toBe(480)
     expect(good.selectionContextScope).toBe('page')
     expect(good.pageMode).toBe('replace')
     expect(good.historyEnabled).toBe(false)
