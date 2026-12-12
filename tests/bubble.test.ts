@@ -792,6 +792,62 @@ describe('selection bubble', () => {
     expect(view.element.style.top).toBe('328px')
   })
 
+  it('右上角关闭左边有钉住按钮，点击切换钉住状态', () => {
+    const view = mount()
+    view.showAt({ top: 200, bottom: 220, left: 100 })
+    view.render({ status: 'done', text: '已推迟发布。', engineLabel: 'DeepSeek', elapsedMs: 1400, word: false })
+    const pin = partOf<HTMLButtonElement>(view, '.pin')
+    const acts = partOf<HTMLElement>(view, '.head-acts')
+    expect(Array.from(acts.children).map((node) => node.className)).toEqual(['head-btn pin', 'head-btn close'])
+    expect(view.isStuck()).toBe(false)
+    expect(pin.getAttribute('aria-pressed')).toBe('false')
+    expect(pin.title).toBe('钉住面板')
+
+    pin.click()
+    expect(view.isStuck()).toBe(true)
+    expect(pin.classList.contains('on')).toBe(true)
+    expect(pin.getAttribute('aria-pressed')).toBe('true')
+    expect(pin.title).toBe('取消钉住')
+
+    view.render({ status: 'loading' })
+    expect(view.isStuck()).toBe(true)
+    expect(pin.classList.contains('on')).toBe(true)
+
+    pin.click()
+    expect(view.isStuck()).toBe(false)
+    expect(pin.classList.contains('on')).toBe(false)
+    expect(pin.title).toBe('钉住面板')
+  })
+
+  it('钉住后未拖动仍跟随选区，拖动过才停在原处', async () => {
+    const view = mount()
+    view.showAt({ top: 200, bottom: 220, left: 100 })
+    view.render({ status: 'done', text: '已推迟发布。', engineLabel: 'DeepSeek', elapsedMs: 1400, word: false })
+    await flush()
+    expect(view.element.style.top).toBe('228px')
+
+    partOf<HTMLButtonElement>(view, '.pin').click()
+    view.showAt({ top: 400, bottom: 420, left: 40 })
+    await flush()
+    expect(view.isStuck()).toBe(true)
+    expect(view.element.style.top).toBe('428px')
+    expect(view.element.style.left).toBe('40px')
+
+    const head = partOf<HTMLElement>(view, '.head')
+    head.setPointerCapture = () => undefined
+    head.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: 40, clientY: 430 }))
+    head.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 100, clientY: 500 }))
+    head.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 100, clientY: 500 }))
+    expect(view.element.style.left).toBe('60px')
+    expect(view.element.style.top).toBe('70px')
+
+    view.showAt({ top: 300, bottom: 320, left: 120 })
+    await flush()
+    expect(view.isStuck()).toBe(true)
+    expect(view.element.style.left).toBe('60px')
+    expect(view.element.style.top).toBe('70px')
+  })
+
   it('选到隐藏内容时模糊原文并给出继续翻译入口', () => {
     const view = mount()
     view.setSource('喜欢不喜欢')

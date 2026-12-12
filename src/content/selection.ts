@@ -67,6 +67,7 @@ let settings: Settings | null = null
 let iconHost: HTMLElement | null = null
 let bubble: Bubble | null = null
 let current: SelectionHit | null = null
+let pendingHit: SelectionHit | null = null
 let lastTranslation = ''
 let lastDictionary: DictionaryEntry | null = null
 let lastTargetLang = ''
@@ -148,7 +149,8 @@ function ensureIcon(): HTMLElement {
   button?.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    if (current) void openBubble(current)
+    const hit = pendingHit ?? current
+    if (hit) void openBubble(hit)
   })
   button?.addEventListener('mousedown', (event) => {
     event.preventDefault()
@@ -189,6 +191,7 @@ function showIcon(hit: SelectionHit, point?: { x: number; y: number }): void {
 }
 
 function hideIcon(): void {
+  pendingHit = null
   if (iconHost) iconHost.style.display = 'none'
 }
 
@@ -481,6 +484,7 @@ function closeBubble(): void {
   cancelRequest?.()
   cancelRequest = null
   current = null
+  pendingHit = null
   lastTranslation = ''
   lastDictionary = null
   lastTargetLang = ''
@@ -516,6 +520,15 @@ function check(probe: SelectionProbe): void {
     return
   }
   if (bubble?.isOpen()) {
+    if (bubble.isStuck()) {
+      if (current && current.text === hit.text) {
+        hideIcon()
+        return
+      }
+      pendingHit = hit
+      showIcon(hit, probe.point)
+      return
+    }
     if (current && current.text === hit.text) return
     closeBubble()
   }
@@ -534,7 +547,7 @@ function onPointerDown(event: PointerEvent): void {
   }, POINTER_GUARD)
   cancelPending()
   hideIcon()
-  if (bubble?.isOpen()) closeBubble()
+  if (bubble?.isOpen() && !bubble.isStuck()) closeBubble()
 }
 
 function onPointerUp(): void {
@@ -585,7 +598,7 @@ function onViewportChange(): void {
     if (!bubble?.isOpen()) return
     const rect = rectOf(current)
     if (!rect) {
-      closeBubble()
+      if (!bubble.isStuck()) closeBubble()
       return
     }
     current = { ...current, rect }
