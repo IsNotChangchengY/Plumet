@@ -792,6 +792,54 @@ describe('selection bubble', () => {
     expect(view.element.style.top).toBe('328px')
   })
 
+  it('右上角关闭左边有钉住按钮，点击切换钉住状态', () => {
+    const view = mount()
+    view.showAt({ top: 200, bottom: 220, left: 100 })
+    view.render({ status: 'done', text: '已推迟发布。', engineLabel: 'DeepSeek', elapsedMs: 1400, word: false })
+    const pin = partOf<HTMLButtonElement>(view, '.pin')
+    const acts = partOf<HTMLElement>(view, '.head-acts')
+    expect(Array.from(acts.children).map((node) => node.className)).toEqual(['head-btn pin', 'head-btn close'])
+    expect(view.isStuck()).toBe(false)
+    expect(pin.getAttribute('aria-pressed')).toBe('false')
+    expect(pin.title).toBe('钉住面板')
+
+    pin.click()
+    expect(view.isStuck()).toBe(true)
+    expect(pin.classList.contains('on')).toBe(true)
+    expect(pin.getAttribute('aria-pressed')).toBe('true')
+    expect(pin.title).toBe('取消钉住')
+
+    view.render({ status: 'loading' })
+    expect(view.isStuck()).toBe(true)
+    expect(pin.classList.contains('on')).toBe(true)
+
+    pin.click()
+    expect(view.isStuck()).toBe(false)
+    expect(pin.classList.contains('on')).toBe(false)
+    expect(pin.title).toBe('钉住面板')
+  })
+
+  it('钉住后面板停在原处，关掉重开才恢复跟随选区', async () => {
+    const view = mount()
+    view.showAt({ top: 200, bottom: 220, left: 100 })
+    view.render({ status: 'done', text: '已推迟发布。', engineLabel: 'DeepSeek', elapsedMs: 1400, word: false })
+    await flush()
+    expect(view.element.style.top).toBe('228px')
+
+    partOf<HTMLButtonElement>(view, '.pin').click()
+    view.showAt({ top: 400, bottom: 420, left: 40 })
+    await flush()
+    expect(view.element.style.top).toBe('228px')
+    expect(view.element.style.left).toBe('100px')
+
+    view.hide()
+    view.showAt({ top: 300, bottom: 320, left: 120 })
+    view.render({ status: 'done', text: '已推迟发布。', engineLabel: 'DeepSeek', elapsedMs: 1400, word: false })
+    await flush()
+    expect(view.isStuck()).toBe(false)
+    expect(view.element.style.top).toBe('328px')
+  })
+
   it('选到隐藏内容时模糊原文并给出继续翻译入口', () => {
     const view = mount()
     view.setSource('喜欢不喜欢')

@@ -54,6 +54,7 @@ export type Bubble = {
   element: HTMLElement
   ownsPath: (path: EventTarget[]) => boolean
   isOpen: () => boolean
+  isStuck: () => boolean
   setSource: (text: string) => void
   setCopied: () => void
   setTheme: (theme: ThemeMode) => void
@@ -138,7 +139,8 @@ const STYLE = `
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .close {
+  .head-acts { display: flex; align-items: center; gap: 2px; flex: none; }
+  .head-btn {
     width: 22px;
     height: 22px;
     flex: none;
@@ -152,7 +154,10 @@ const STYLE = `
     cursor: pointer;
     transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
   }
-  .close:hover { background: var(--surface-2); color: var(--text); }
+  .head-btn:hover { background: var(--surface-2); color: var(--text); }
+  .pin.on { background: var(--brand-soft); color: var(--brand-strong); }
+  .pin.on:hover { background: color-mix(in srgb, var(--brand) 16%, transparent); color: var(--brand-strong); }
+  .pin.on svg { fill: currentColor; }
 
   .body {
     padding: 8px 12px 12px;
@@ -528,7 +533,7 @@ const STYLE = `
   @media (prefers-reduced-motion: reduce) {
     :host([data-open="1"]) .panel { animation: none; }
     .dots i, .cursor, .engine-dot.running { animation: none; opacity: 1; }
-    .close, .act, .engine-act { transition: none; }
+    .head-btn, .act, .engine-act { transition: none; }
   }
 `
 
@@ -550,6 +555,8 @@ const ICON_DICT =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>'
 const ICON_CLOSE =
   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+const ICON_PIN =
+  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>'
 const ICON_ERROR =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 7.5v6"/><path d="M12 16.6v.4"/><circle cx="12" cy="12" r="9"/></svg>'
 
@@ -692,7 +699,10 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   panel.innerHTML = [
     '<div class="head">',
     '<span class="label">羽译 · 划词翻译</span>',
-    `<button class="close" type="button" aria-label="关闭">${ICON_CLOSE}</button>`,
+    '<div class="head-acts">',
+    `<button class="head-btn pin" type="button" aria-label="钉住面板" title="钉住面板" aria-pressed="false">${ICON_PIN}</button>`,
+    `<button class="head-btn close" type="button" aria-label="关闭">${ICON_CLOSE}</button>`,
+    '</div>',
     '</div>',
     '<div class="body"></div>',
     '<div class="ctx" hidden><pre class="ctx-text"></pre></div>',
@@ -712,6 +722,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   shadow.append(style, panel)
 
   const head = panel.querySelector('.head') as HTMLElement
+  const pinButton = panel.querySelector('.pin') as HTMLButtonElement
   const body = panel.querySelector('.body') as HTMLElement
   const ctx = panel.querySelector('.ctx') as HTMLElement
   const ctxText = panel.querySelector('.ctx-text') as HTMLElement
@@ -739,7 +750,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   let runCopiedTimer = 0
   let runCopiedButton: HTMLButtonElement | null = null
   let frame = 0
-  let pinned = false
+  let dragged = false
+  let stuck = false
   let drag: { id: number; dx: number; dy: number } | null = null
 
   function mountParent(): Element {
@@ -759,8 +771,16 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     panel.classList.toggle('compact', width < COMPACT_BUBBLE_WIDTH)
   }
 
+  function applyStuck(next: boolean): void {
+    stuck = next
+    pinButton.classList.toggle('on', next)
+    pinButton.setAttribute('aria-pressed', String(next))
+    pinButton.title = next ? '取消钉住' : '钉住面板'
+    pinButton.setAttribute('aria-label', pinButton.title)
+  }
+
   function position(): void {
-    if (!open || !anchor || pinned) return
+    if (!open || !anchor || stuck || dragged) return
     applyWidth()
     const rect = panel.getBoundingClientRect()
     const placement = calculatePlacement(
@@ -1126,7 +1146,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   function startDrag(event: PointerEvent): void {
     if (event.button !== 0) return
     const target = event.target as Element | null
-    if (target?.closest?.('.close')) return
+    if (target?.closest?.('.head-acts')) return
     const rect = host.getBoundingClientRect()
     drag = { id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top }
     head.classList.add('dragging')
@@ -1137,7 +1157,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
 
   function moveDrag(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.id) return
-    pinned = true
+    dragged = true
     const rect = panel.getBoundingClientRect()
     const left = Math.min(Math.max(4, event.clientX - drag.dx), Math.max(4, window.innerWidth - rect.width - 4))
     const top = Math.min(Math.max(4, event.clientY - drag.dy), Math.max(4, window.innerHeight - rect.height - 4))
@@ -1159,6 +1179,10 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
 
   shadow.addEventListener('click', (event) => {
     const target = event.target as Element | null
+    if (target?.closest?.('.pin')) {
+      applyStuck(!stuck)
+      return
+    }
     if (target?.closest?.('.close')) {
       handlers.onClose()
       return
@@ -1255,6 +1279,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       return path.includes(host)
     },
     isOpen: () => open,
+    isStuck: () => stuck,
     setSource(text: string) {
       latestSource = text
     },
@@ -1267,7 +1292,10 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     render,
     showAt(nextAnchor) {
       mount()
-      if (!open) pinned = false
+      if (!open) {
+        dragged = false
+        applyStuck(false)
+      }
       anchor = nextAnchor
       open = true
       host.setAttribute('data-open', '1')
@@ -1277,7 +1305,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     reposition: schedulePosition,
     hide() {
       open = false
-      pinned = false
+      dragged = false
+      applyStuck(false)
       cardMode = false
       drag = null
       head.classList.remove('dragging')
@@ -1286,7 +1315,8 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     },
     destroy() {
       open = false
-      pinned = false
+      dragged = false
+      applyStuck(false)
       host.remove()
     },
   }
