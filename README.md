@@ -1,23 +1,46 @@
-<h1 align="center">羽译（Plumet）</h1>
-
-> 是「词元」还是「令牌」抑或「代币」？
->
-> 把「翻译 → 检查 → 润色 → 记住」串成一条线的浏览器扩展。
+<h1 align="center">羽译 · Plumet</h1>
 
 <p align="center">
-  <a href="https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa"><img src="https://img.shields.io/badge/Microsoft%20Edge-%E5%8A%A0%E8%BD%BD%E9%A1%B9-0078D4?logo=microsoftedge&logoColor=white" alt="Microsoft Edge 加载项" /></a>
-  <img src="https://img.shields.io/badge/version-1.0.0-brightgreen" alt="version" />
-  <img src="https://img.shields.io/badge/Manifest-V3-blue" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/Firefox-%E2%89%A5140-FF7139?logo=firefoxbrowser&logoColor=white" alt="Firefox 140+" />
-  <img src="https://img.shields.io/badge/TypeScript-5.9.3-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/React-19-20232A?logo=react&logoColor=61DAFB" alt="React" />
-  <img src="https://img.shields.io/badge/Node-%3E%3D22.12-339933?logo=node.js&logoColor=white" alt="Node" />
-  <img src="https://img.shields.io/badge/License-Apache%202.0-blue" alt="License: Apache 2.0" />
+  <strong>懂上下文的浏览器翻译扩展</strong>
 </p>
 
 <p align="center">
-  <img src="assets/icon-master.png" width="96" height="96" alt="羽译图标" />
+  翻译 · 检查 · 润色 · 记住
 </p>
+
+<p align="center">
+  <a href="https://github.com/IsNotChangchengY/Plumet/releases/latest">
+    <img src="https://img.shields.io/github/v/release/IsNotChangchengY/Plumet?color=3b82f6" alt="Latest Release">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/github/license/IsNotChangchengY/Plumet?color=22c55e" alt="License">
+  </a>
+  <img src="https://img.shields.io/badge/Manifest-V3-8b5cf6" alt="Manifest V3">
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
+  <img src="https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB" alt="React">
+</p>
+
+<p align="center">
+  <a href="https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa"><strong>Edge 商店安装</strong></a>
+  ·
+  <a href="https://github.com/IsNotChangchengY/Plumet/releases/latest"><strong>下载最新版</strong></a>
+  ·
+  <a href="#从源码构建">从源码构建</a>
+  ·
+  <a href="https://github.com/IsNotChangchengY/Plumet/issues">反馈问题</a>
+  ·
+  <a href="https://isnotchangchengy.github.io/Plumet/privacy.html">隐私政策</a>
+</p>
+
+---
+
+**Token 是「词元」「令牌」，还是「代币」？**
+
+阅读大模型文档、登录接口说明和区块链白皮书时，同一个词，可能有三种完全不同的译法。
+
+羽译（Plumet）是一款开源的浏览器翻译扩展。它可以结合网页中的段落、章节标题与相邻内容进行 AI 翻译，也能帮你检查语法、润色表达，把遇到的生词收进自己的复习计划。
+
+从读懂一句话，到写好一句话，再到记住一个词。
 
 ## 功能特性
 
@@ -66,10 +89,6 @@ AI 服务与机器翻译可勾选多个并拖动排序，同一句按顺序并�
 </p>
 <p align="center"><sub>勾选多个引擎，同一句按顺序各出一张结果卡</sub></p>
 
-### 设置备份与迁移
-
-设置页「其它 → 备份与迁移」把设置导出成一个 JSON 文件：点「导出设置」会先让你选择是否包含服务密钥与 AI API 密钥——默认不含，适合分享或普通备份；要换设备完整迁移时选「包含密钥」，此时需要设置一个至少 8 位的密码（需输入两次确认），导出的是 AES-256-GCM 加密文件而不是明文，导入时输入同一个密码才能解开，忘记密码就无法恢复其中的密钥。换设备或重装后导入即可恢复设置，导入前二次确认；导入不含密钥的文件会清空本机已有密钥。只迁移设置，不包含翻译历史、生词本与缓存；自定义 AI 域名的浏览器授权需要在新设备上重新「授权并测试」。导入文件上限 2 MB；文件里损坏或非法的配置项会被自动忽略。明文导出会检测服务地址里可能内嵌的 token 并在导出对话框提醒。
-
 ### 从商店安装
 
 - **Microsoft Edge**：已上架 [Microsoft Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa)，点「获取」即可安装，后续版本由商店自动更新。
@@ -95,8 +114,6 @@ pnpm build
 - Firefox：地址栏输入 `about:debugging#/runtime/this-firefox` → 「临时载入附加组件」→ 选择 **`dist/manifest.json`**。
 
 加载成功后点工具栏的「羽 en」图标（没看到就点浏览器右上角的拼图按钮固定），图标下方弹出翻译窗口；输入一句英文按 `Enter`，应看到译文。
-
-改完代码需要 `pnpm build` 后在扩展页点一次刷新（Firefox 为「重新载入」）；弹窗关掉重开，已打开的网页也要刷新。正式版 Chrome 137 起不再支持用命令行 `--load-extension` 加载未打包扩展，请按上面的步骤手动加载。
 
 ### 打包分发包
 
