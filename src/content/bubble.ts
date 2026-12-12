@@ -780,7 +780,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   }
 
   function position(): void {
-    if (!open || !anchor || stuck || dragged) return
+    if (!open || !anchor || dragged) return
     applyWidth()
     const rect = panel.getBoundingClientRect()
     const placement = calculatePlacement(
