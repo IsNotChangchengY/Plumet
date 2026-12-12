@@ -3,6 +3,10 @@ import type { ChangeEvent } from 'react'
 import type { EncryptedSettingsFile, ParsedSettingsFile, Settings } from '../storage/settings'
 import {
   DEFAULT_SETTINGS,
+  POPUP_HEIGHT_MAX,
+  POPUP_HEIGHT_MIN,
+  POPUP_WIDTH_MAX,
+  POPUP_WIDTH_MIN,
   SETTINGS_MIN_PASSWORD_CHARS,
   assertSettingsFileSize,
   decryptSettingsFile,
@@ -21,6 +25,7 @@ import { clearDictionaryCache } from '../core/dictionary/lookup'
 import { isNewerVersion } from '../core/updates'
 import { clearHistory } from '../storage/history'
 import { applyTheme } from '../ui/apply-theme'
+import { rememberPopupSize } from '../ui/popup-size'
 import { extensionVersion } from '../ui/version'
 import { SectionTitle } from '../app/SectionTitle'
 import { DictSection } from './DictSection'
@@ -59,6 +64,48 @@ function slotsBadge(settings: Settings): number {
     unready(settings.pageEngine, false) +
     unready(settings.checkEngine, true) +
     unready(settings.polishEngine, true)
+  )
+}
+
+type SizeFieldProps = {
+  label: string
+  value: number
+  min: number
+  max: number
+  onCommit: (value: number) => void
+}
+
+function SizeField({ label, value, min, max, onCommit }: SizeFieldProps) {
+  const [text, setText] = useState(String(value))
+
+  useEffect(() => {
+    setText(String(value))
+  }, [value])
+
+  const commit = () => {
+    const parsed = Number(text)
+    const next = Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : value
+    setText(String(next))
+    if (next !== value) onCommit(next)
+  }
+
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <input
+        className="input"
+        type="number"
+        min={min}
+        max={max}
+        step={20}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+      />
+    </label>
   )
 }
 
@@ -104,6 +151,7 @@ export default function App() {
 
   useEffect(() => {
     if (!settings) return
+    rememberPopupSize(settings)
     const timer = setTimeout(() => {
       void saveSettings(settings).then(() => setSavedAt(Date.now()))
     }, 400)
@@ -389,7 +437,24 @@ export default function App() {
                     ))}
                   </select>
                 </label>
+                <SizeField
+                  label="弹窗宽度（px）"
+                  value={settings.popupWidth}
+                  min={POPUP_WIDTH_MIN}
+                  max={POPUP_WIDTH_MAX}
+                  onCommit={(value) => patch({ popupWidth: value })}
+                />
+                <SizeField
+                  label="弹窗高度（px）"
+                  value={settings.popupHeight}
+                  min={POPUP_HEIGHT_MIN}
+                  max={POPUP_HEIGHT_MAX}
+                  onCommit={(value) => patch({ popupHeight: value })}
+                />
               </div>
+              <p className="hint">
+                弹窗宽 {POPUP_WIDTH_MIN}–{POPUP_WIDTH_MAX}、高 {POPUP_HEIGHT_MIN}–{POPUP_HEIGHT_MAX}，默认 340×600；浏览器弹窗最大约 800×600，超出会被截断，改完关掉弹窗再打开即生效。
+              </p>
             </section>
 
             <section className="card section">
