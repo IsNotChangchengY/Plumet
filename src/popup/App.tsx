@@ -8,6 +8,7 @@ import type { HistoryEntry } from '../storage/history'
 import type { Settings } from '../storage/settings'
 import { loadSettings, patchSettings } from '../storage/settings'
 import { applyTheme } from '../ui/apply-theme'
+import { applyPopupSize } from '../ui/popup-size'
 import { openLearning, openOptions } from '../ui/nav'
 
 type Tab = 'translate' | 'history'
@@ -23,7 +24,9 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (settings) applyTheme(settings.theme)
+    if (!settings) return
+    applyTheme(settings.theme)
+    applyPopupSize(settings)
   }, [settings])
 
   const patch = useCallback(async (partial: Partial<Settings>) => {

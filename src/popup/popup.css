@@ -1,3 +1,8 @@
+:root {
+  --popup-width: 340px;
+  --popup-height: 600px;
+}
+
 html,
 body,
 #root {
@@ -5,12 +10,12 @@ body,
 }
 
 body {
-  width: 340px;
+  width: var(--popup-width);
 }
 
 .popup {
-  width: 340px;
-  height: 600px;
+  width: var(--popup-width);
+  height: var(--popup-height);
   display: flex;
   flex-direction: column;
   overflow: hidden;
