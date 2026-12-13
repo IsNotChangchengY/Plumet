@@ -25,12 +25,12 @@ pnpm dev            监听构建（改完仍需在扩展页点刷新）
 pnpm typecheck      tsc --noEmit
 pnpm test           vitest 单元测试（472 个）
 pnpm verify         检查 dist/manifest 与页面资源引用是否完整
-pnpm package        把 dist/ 打成 release/yuyi-<版本>.zip（解压后可直接加载）
+pnpm package        把 dist/ 打成通用包与商店包
 pnpm docs:check     检查 AGENTS.md / CONTRIBUTING.md / docs 里提到的路径与链接是否还存在
 pnpm check          一次性跑：类型 + 单测 + 构建 + verify + docs:check
 ```
 
-发布流水线：推 `v*.*.*` 标签会触发 `.github/workflows/release.yml`（ubuntu + Node 24 + pnpm 11），依次跑 `pnpm check` → `pnpm package` → 把产物复制成 `release/extension.zip` → 创建 GitHub Release 并附 `extension.zip`；标签版本必须与 `package.json`、`public/manifest.json` 一致，否则 workflow 直接失败。Release 正文只取 `.github/release-notes/<标签>.md`（如 `v1.0.0.md`）的内容，原样发布、不自动追加日期、提交、校验值等任何内容；没有这个文件时 workflow 直接失败，所以打标签前必须先写本次更新说明。重建 Release 时正文会被重写。发布步骤见 `CONTRIBUTING.md` 第 8 节。
+发布流水线：推 `v*.*.*` 标签会触发 `.github/workflows/release.yml`（ubuntu + Node 24 + pnpm 11），依次跑 `pnpm check` → `pnpm package` → 把通用包复制成 `release/extension.zip` → 创建 GitHub Release 并附 `extension.zip`；标签版本必须与 `package.json`、`public/manifest.json` 一致，否则 workflow 直接失败。Release 正文只取 `.github/release-notes/<标签>.md`（如 `v1.0.0.md`）的内容，原样发布、不自动追加日期、提交、校验值等任何内容；没有这个文件时 workflow 直接失败，所以打标签前必须先写本次更新说明。重建 Release 时正文会被重写。发布步骤见 `CONTRIBUTING.md` 第 8 节。
 
 隐私政策页：商店上架需要公开 URL，页面源码在 `docs/privacy.html`，由 `.github/workflows/pages.yml` 部署到 GitHub Pages（https://isnotchangchengy.github.io/Plumet/privacy.html）；数据处理方式、第三方服务或权限变化时同步更新这一页。
 
@@ -93,7 +93,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 - **收藏链路**：气泡结果卡「收藏」（单词/词典卡在底栏；`selection.ts` 调 `saveCard`，带原文 / 译文 / 页面标题 / URL / 语言对；卡片已无 `context` 字段，旧数据读入即丢弃；单词把词典服务返回的 `DictionaryEntry` 存成 `dictionary` 快照，句子取译文）与弹窗结果卡「收藏」（`TranslatePanel`，只有译文结果可收藏）。快照由 `src/core/dictionary/snapshot.ts` 收敛：音标 / 释义 / 英英释义 / 词形 / 例句 / 词组六类，条数与长度都有上限，坏数据丢弃。同一 `text + targetLang` 视为同一张卡（同一个词句换译入语言算另一张卡）：重复收藏直接返回已有卡、不再写入，按钮显示「已收藏」，**不新增卡片、不改动已存内容与 SRS 进度**。
 - **学习链路**：`src/storage/learning.ts` 存 `learning.v1`（`{version, cards, days, correct}`）→ 卡片字段含 `dictionary`（词典快照，旧卡为 `null`）/ `ease / interval / dueAt / reps / lapses`，`schedule()` 是简化 SM-2（again 10 分钟后重来并重置 reps、hard 间隔 ×1.2、good 首次 1 天 / 第二次 3 天后按 `interval × ease`、easy 在 good 基础上 ×1.3 且 ease +0.15，区间 1.3–2.8）→ `dueCards()` 按到期时间升序取前 20 张给复习台 → `gradeCard()` 同时累加 `days[今日]` 与 `correct`（只有 again 算错）→ `bookStats()` 派生今日新增 / 待复习 / 连续天数 / 正确率。导入只并卡片、不并统计；导出是 `{version, exportedAt, cards}` 的 JSON。生词本列表有快照时渲染音标（可点发音）、释义、英英释义、词形与例句的富卡片，没有快照退回 `translation` 纯文本；复习台答案仍只用 `translation`。
 - **设置备份与迁移**：`src/storage/settings.ts` 的 `exportSettingsFile()` 把整份设置写成 JSON（写前先 `normalizeSettings()`）。导出入口是设置页的原生 `<dialog>` 选项框：默认「不含密钥」，`services[].appId/secret/key` 与 `aiProviders[].apiKey` 清空后才写，文件仍是 `{version: 1, exportedAt, settings}` 明文；只有选择「包含密钥」才写完整凭证，而且必须设置密码——文件改写成加密信封 `{version: 2, exportedAt, encrypted: true, kdf: 'PBKDF2-SHA-256', iterations, salt, iv, data}`：PBKDF2-SHA-256 迭代 600,000 次派生 AES-256-GCM 密钥，盐 16 B、IV 12 B，salt / iv / data 都是 base64，明文密钥不进文件。密码至少 8 位，导出对话框要求输入两次确认；忘记就无法恢复（GCM 没有找回通道）。`hasSensitiveSettings()` 供导入确认判断文件没有任何凭证、且本机有凭证时多提醒一句。`openSettingsFile()` 按 `encrypted` 标记分流明文与加密文件：明文交给 `parseSettingsFile()` 校验信封（必须 `version: 1` 且 `settings` 至少含一个已知字段，空 settings / 缺版本的文件直接拒绝）、拒绝未知版本与非设置文件后再收敛一次；加密文件先弹「输入密码」对话框，`decryptSettingsFile()` 用同一 KDF 派生后解密，密码错或文件被改统一报「密码错误或文件已损坏」。设置页「其它 → 备份与迁移」导出 `yuyi-settings-YYYY-MM-DD.json`，导入前 `window.confirm` 二次确认。导入只覆盖 `settings.v1`，不动 `history.v1` / `learning.v1` / 缓存，也**不迁移浏览器级的 `optional_host_permissions`**（自定义 / 本地端点换设备后要重新「授权并测试」）。旧版设置载荷（`version: 1`、`mtEnabled`、单个 `translateEngine`）与旧版明文含密钥文件导入时照常生效。导入前先过大小与字段收敛：`assertSettingsFileSize()` 在读取前拒绝超过 2 MB（`SETTINGS_FILE_MAX_BYTES`）的文件，`normalizeSettings()` 对语言 / 主题 / 页面模式 / 划词触发 / 上下文长度、历史上限与弹窗宽高（320–800 × 400–600）等枚举和数值做白名单收敛，并丢弃 `aiProviders` / `glossary` / `polishChips` / `translateEngines` 里的坏条目（元素不是对象、字段类型不对、重复 id）并限制数量（AI 服务 50、术语表 500、润色 chip 50、翻译引擎 50），AI 服务温度收敛到 0–2、缺 id 时补新 id。导出同样按这个上限检查，避免生成无法再导入的备份。非敏感导出会检测 `baseUrl` / `endpoint` 里的 URL 凭证（userinfo 与 token 类查询参数），命中时在导出对话框用 `.banner.warn` 提示，不会自动剥离（避免改坏服务地址）。
-- **打包**：`scripts/package.mjs` 用纯 Node（`zlib.deflateRawSync` + 手写 ZIP 结构，零依赖）把 `dist/` 打成 `release/yuyi-<manifest.version>.zip`；`release/` 已在 `.gitignore` 里。
+- **打包**：`scripts/package.mjs` 用纯 Node（`zlib.deflateRawSync` + 手写 ZIP 结构，零依赖）把 `dist/` 打成通用包 `release/yuyi-<manifest.version>.zip`（manifest 原样）与商店包 `release/yuyi-<manifest.version>-chromium.zip`（zip 内 manifest 副本删掉 `background.scripts` 与 `browser_specific_settings`）；`release/` 已在 `.gitignore` 里。
 
 ## 7. 代码约定
 
@@ -138,6 +138,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 - **Firefox 的 `chrome.*` 是回调风格、不返回 Promise**：`await chrome.storage.local.get()` 在 Firefox 拿到 `undefined`；适配层优先 `browser.*`（原生 Promise），Chrome 121–147 只有 `chrome.*` 但已 Promise 化。`contextMenus` 在 Firefox 是 `menus`（`contextMenus` 是别名），`removeAll()` 在 `browser` 下返回 Promise、在 `chrome` 下走回调，统一由 `clearMenus()` 处理。
 - **Firefox 上 `Alt+T` / `Alt+P` 可能被菜单快捷键抢走**：Firefox 菜单栏 Tools 的 accesskey 是 Alt+T、Page 是 Alt+P，manifest 的 `suggested_key` 能通过 Firefox 的快捷键校验（Alt + 单字母合法）；按键被菜单截走时让用户去设置页改自定义键（content 的 keydown 路径不依赖 manifest）。
 - **Firefox MV3 签名与数据同意**：`browser_specific_settings.gecko.id` 是必需项（AMO 不分配 id），`strict_min_version` 写 `140.0`；`data_collection_permissions.required` 必须声明实际外发数据——羽译把选中文字 / 网页正文 / 页面标题与 URL 发给用户配置的翻译与 AI 服务，因此填 `websiteContent` + `browsingActivity`，没有可选项所以不写 `optional`。`minimum_chrome_version` 只对 Chromium 生效，Firefox 会忽略不认识的 manifest 键。
+- **Edge 商店拒绝 MV3 的 `background.scripts`**：上传校验直接报错（2026-12-13 实测；Chrome 待验证），运行时忽略；商店只传 `-chromium.zip`。
 - **后台 Port 消息必须先过 `isJobRequest()`**：`jobs.ts` 的 `handleJobMessage` 以前只校验 `kind` 是字符串，未知 `kind` 或空 `requestId` 也会 `jobs.set()` + `ensureKeepAlive()`，留下永不执行、永不删除的任务——Firefox 事件页被 20 秒一次的 `runtime.getPlatformInfo()` 永久钉住，Chromium 的 Service Worker 也白耗电。现在 `src/core/messaging.ts` 的 `isJobRequest()` 按 `kind` 白名单与各自必填字段校验，`background/index.ts` 与 `jobs.ts` 都先过它；新增请求类型必须同时补 `isJobRequest()` 分支与 `tests/messaging.test.ts` 用例。
 - **连接测试的 `port.onDisconnect` 必须 settle**：`src/options/test.ts` 的 `runTest` 以前在 `onDisconnect` 里只 `clearTimeout`，后台提前断开时 Promise 既不 resolve 也不 reject，设置页「测试连接」永远转圈。现在用 `settled` 标志 + `settle(action)` 统一收尾（置位、清定时器、断开端口、再 resolve/reject），超时 / `testDone` / `error` / `onDisconnect` / `postMessage` 抛错五条路径都走它；回归测试见 `tests/options-test.test.ts`。
 - **存储写失败不能把已成功的翻译变成 error**：`jobs.ts` 的 `recordHistory()` 与 `cache.ts` 的 `flush()` / `ensureLoaded()` 都吞掉存储异常——翻译已成功回包，只因 `chrome.storage.local` 写失败（Firefox 走 `browser.*` 的 Promise）又发一条 error，用户会以为翻译失败。`clearCache()` 是例外：用户主动清缓存，失败要能看见。别把这份容错推广到设置 / 生词本等「写成功即成功」的路径。
@@ -241,7 +242,7 @@ docs/              README.md 文档索引与维护规则、design.md 设计大�
 5. 网页翻译：本页按钮自动关弹窗、双语/仅译文实时切换、还原无残留；取消/懒加载补译/缓存命中；失败路径无降级、只重试失败批次。
 6. 深浅色各过一遍弹窗、气泡、状态条、设置页，逐条对照 `docs/ui-design.md` 第 10 节。
 7. 生词本：收藏去重、复习四档评分、统计、导入导出。
-8. `pnpm package` 产物解压加载正常。
+8. `pnpm package` 两个包解压都能加载。
 
 ## 11. 路线图状态
 

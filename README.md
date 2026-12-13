@@ -125,7 +125,7 @@ pnpm build
 pnpm package
 ```
 
-生成 `release/yuyi-1.1.0.zip`，解压到任意目录后，按「从源码加载」的步骤加载解压出来的文件夹即可（Edge、Chrome 与 Firefox 都支持；Firefox 在 `about:debugging` 里选解压目录中的 `manifest.json`）。
+生成通用包 `release/yuyi-1.1.0.zip` 与商店包 `release/yuyi-1.1.0-chromium.zip`。通用包解压到任意目录后，按「从源码加载」的步骤加载解压出来的文件夹即可（Edge、Chrome 与 Firefox 都支持；Firefox 在 `about:debugging` 里选解压目录中的 `manifest.json`）。`-chromium.zip` 是商店上传用包（manifest 去掉了商店校验会拒绝的 `background.scripts`），手动加载也可以用。
 
 或者从[Releases](https://github.com/IsNotChangchengY/Plumet/releases)页下载extension.zip。
 

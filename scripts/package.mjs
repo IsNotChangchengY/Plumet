@@ -145,20 +145,40 @@ if (manifest.version !== pkg.version) {
   console.warn(`[package] manifest 版本 ${manifest.version} 与 package.json 版本 ${pkg.version} 不一致`)
 }
 
+if (typeof manifest.background?.service_worker !== 'string' || manifest.background.service_worker.length === 0) {
+  console.error('[package] manifest 缺少 background.service_worker，无法生成商店包')
+  process.exit(1)
+}
+
+const chromiumManifest = {
+  ...manifest,
+  background: { ...manifest.background },
+}
+delete chromiumManifest.background.scripts
+delete chromiumManifest.browser_specific_settings
+
 const entries = collect(dist)
-const zip = buildZip(entries)
-const rawSize = entries.reduce((sum, entry) => sum + entry.data.length, 0)
+const chromiumEntries = entries.map((entry) =>
+  entry.name === 'manifest.json'
+    ? { ...entry, data: Buffer.from(`${JSON.stringify(chromiumManifest, null, 2)}\n`, 'utf8') }
+    : entry,
+)
 
 mkdirSync(outDir, { recursive: true })
-const output = join(outDir, `yuyi-${manifest.version}.zip`)
-writeFileSync(output, zip)
 
-const digest = createHash('sha256').update(zip).digest('hex').slice(0, 12)
-const ratio = rawSize > 0 ? Math.round((zip.length / rawSize) * 100) : 0
+function writePackage(packageEntries, file, label) {
+  const zip = buildZip(packageEntries)
+  writeFileSync(file, zip)
+  const rawSize = packageEntries.reduce((sum, entry) => sum + entry.data.length, 0)
+  const digest = createHash('sha256').update(zip).digest('hex').slice(0, 12)
+  const ratio = rawSize > 0 ? Math.round((zip.length / rawSize) * 100) : 0
+  console.log(
+    `[package] ${label}：${file}\n` +
+      `           ${packageEntries.length} 个文件，原始 ${(rawSize / 1024).toFixed(1)} KB → zip ${(zip.length / 1024).toFixed(1)} KB（${ratio}%）\n` +
+      `           sha256 ${digest}…`,
+  )
+}
 
-console.log(
-  `[package] 打包完成：${output}\n` +
-    `           ${entries.length} 个文件，原始 ${(rawSize / 1024).toFixed(1)} KB → zip ${(zip.length / 1024).toFixed(1)} KB（${ratio}%）\n` +
-    `           sha256 ${digest}…\n` +
-    `           安装：解压到任意目录 → edge://extensions → 开发人员模式 → 加载解压缩的扩展`,
-)
+writePackage(entries, join(outDir, `yuyi-${manifest.version}.zip`), '通用包')
+writePackage(chromiumEntries, join(outDir, `yuyi-${manifest.version}-chromium.zip`), '商店包')
+console.log('[package] 完成：通用包用于 Firefox / GitHub Release / 手动安装，商店包只用于 Edge 与 Chrome 商店上传。')

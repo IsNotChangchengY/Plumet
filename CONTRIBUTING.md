@@ -88,8 +88,8 @@ pnpm check
 
 1. 同步升级 `package.json` 与 `public/manifest.json` 的版本号（必须一致，否则流水线直接失败）。
 2. 写 `.github/release-notes/v<版本>.md`（如 `v1.0.0.md`）：它原样作为 Release 正文，不追加日期/提交/校验值，缺文件会失败。
-3. 本地预检（可选）：`pnpm check` 全绿 → `pnpm package` 生成 `release/yuyi-<版本>.zip`，解压后按第 2 节的加载步骤（Edge / Chrome / Firefox 均可，Firefox 选解压目录里的 `manifest.json`）跑一遍第 7 节。
-4. 打 tag 并推送：`.github/workflows/release.yml` 自动跑 `pnpm check` / `pnpm package`，产物复制成 `extension.zip`，正文用更新说明创建 Release；重建只覆盖资产、重写说明，进度看 Actions。
+3. 本地预检（可选）：`pnpm check` 全绿 → `pnpm package` 生成通用包 `release/yuyi-<版本>.zip` 与商店包 `release/yuyi-<版本>-chromium.zip`；手动加载两种都可以（商店包只有 `service_worker`），Edge / Chrome / Firefox 均可，Firefox 选解压目录里的 `manifest.json`，再跑一遍第 7 节。
+4. 打 tag 并推送：`.github/workflows/release.yml` 自动跑 `pnpm check` / `pnpm package`，把通用包复制成 `extension.zip`，正文用更新说明创建 Release；重建只覆盖资产、重写说明，进度看 Actions。
 
 发布流程的完整步骤与失败处理见 `AGENTS.md` §3 与本文件历史版本；商店上架所需的文案、权限理由、隐私披露、审核说明与截图清单见 `docs/store-listing.md`；隐私政策页源码在 `docs/privacy.html`，由 Pages 工作流发布到 https://isnotchangchengy.github.io/Plumet/privacy.html 。Firefox Add-ons（AMO）尚未上架，上架前 Firefox 侧以临时载入或打包分发包验收。
 
