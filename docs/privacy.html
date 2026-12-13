@@ -114,7 +114,7 @@
   <header class="hero">
     <p class="eyebrow">羽译 PLUMET</p>
     <h1>隐私政策</h1>
-    <p class="meta">版本 1.0.0 · 生效日期 2026 年 12 月 12 日 · 适用于 Chrome、Microsoft Edge 与 Firefox 上的羽译浏览器扩展</p>
+    <p class="meta">版本 1.1.0 · 生效日期 2026 年 12 月 13 日 · 适用于 Chrome、Microsoft Edge 与 Firefox 上的羽译浏览器扩展</p>
   </header>
 
   <section class="tldr">
@@ -181,6 +181,7 @@
     <li><strong>缓存：</strong>译文缓存（主缓存最多 1000 条、段落缓存最多 3000 条，7 天滑动过期）与查词缓存（最多 200 条，24 小时滑动过期），用于减少重复请求与计费。</li>
   </ul>
   <p>这些数据不上传到开发者的服务器，也不跨设备同步（扩展没有使用 <code>chrome.storage.sync</code>）。你可以随时在设置里清空缓存、在历史里删除记录、在生词本里删除卡片，或卸载扩展；卸载后浏览器会删除扩展的本地存储。</p>
+  <p><strong>导出与导入设置：</strong>设置页可以把整份设置导出为 JSON 文件（设置 → 其它 → 备份与迁移），文件由浏览器直接下载到你选择的位置，不经过开发者。默认导出不含 API Key 等凭证，适合分享与普通备份；选择「包含密钥」时必须设置至少 8 位密码，文件会用 PBKDF2-SHA-256（60 万次迭代）派生的密钥以 AES-256-GCM 加密，密码只在你输入时使用、不会被保存。导入会覆盖当前全部设置，但不会改动翻译历史、生词本与缓存。</p>
 
   <h2>5. 开发者不做什么</h2>
   <ul>
@@ -208,12 +209,14 @@
     </table>
   </div>
   <p>扩展没有申请 <code>tabs</code>、<code>activeTab</code>、<code>scripting</code>、<code>webRequest</code>、<code>cookies</code> 等额外权限，也没有声明任何远程托管代码。</p>
+  <p>Firefox 版本还会按 addons.mozilla.org（AMO）的要求，在扩展清单里声明数据处理范围：<code>websiteContent</code>（网站内容）与 <code>browsingActivity</code>（浏览活动），对应上文所说的、随请求发往服务商的页面文本与页面标题 / 域名。扩展不会因此额外收集浏览历史、账号或设备标识。</p>
 
   <h2>7. 安全</h2>
   <ul>
     <li>与内置服务商之间的通信使用 HTTPS。</li>
     <li>如果你为自定义端点填写了 HTTP 地址（例如本机服务），该段通信的安全性取决于你的端点；请只添加你信任的服务。</li>
     <li>凭证以明文形式保存在浏览器为扩展隔离的本地存储中。能访问你这套浏览器用户目录的程序、或共用这台设备的人，可能读到这些数据；请保护好设备与浏览器账户，并建议使用额度有限、可随时吊销的 API Key。</li>
+    <li>含密钥的设置导出文件由你设置的密码保护（PBKDF2-SHA-256 + AES-256-GCM），密码不会保存在任何地方，忘记后无法恢复；不含密钥的导出是明文 JSON，自定义服务地址里若嵌有 token，请先清理再分享。</li>
   </ul>
 
   <h2>8. 数据保留与删除</h2>
@@ -221,6 +224,7 @@
     <li>本机数据保留到你主动删除或卸载扩展；缓存会按有效期自动过期。</li>
     <li>一键清空译文与词典缓存：设置 →「清空译文与词典缓存」；历史与生词本可逐条删除；卸载扩展会删除全部本地数据。</li>
     <li>已经发往第三方服务商的数据由各服务商按其政策保留或删除。开发者无法访问、也不会代为删除这些数据，如有需要请直接联系对应服务商。</li>
+    <li>你导出的设置文件保存在自己选择的位置，属于普通本地文件，扩展无法读取或删除；不需要时请自行删除。</li>
   </ul>
 
   <h2>9. 儿童</h2>
@@ -241,10 +245,12 @@
   <ul>
     <li>Only when you explicitly trigger an action (translate a selection, translate a page, check or polish text, or look up a word), the relevant text — plus limited context such as the page title, site domain and nearby paragraphs for selections — is sent directly from your browser to the translation or dictionary provider you selected or configured: Google Translate (free channel), MyMemory, Baidu, Microsoft Azure Translator, OpenAI, Google Gemini, xAI, DeepSeek, SiliconFlow, Moonshot, Zhipu AI, Alibaba DashScope, Youdao Dictionary, Free Dictionary API, or a custom OpenAI-compatible endpoint you add. Each provider processes data under its own privacy policy.</li>
     <li>API keys, settings, translation history, vocabulary cards and translation/dictionary caches are stored only locally in <code>chrome.storage.local</code>. They are not uploaded to the developer, not synced across devices, and are deleted when you clear them or uninstall the extension.</li>
+    <li>You can export your settings to a JSON file saved on your device (Settings → Other → Backup &amp; migration). Exports exclude API keys by default; if you choose to include them, the file is encrypted with a password you set (PBKDF2-SHA-256 with 600,000 iterations, AES-256-GCM), and the password itself is never stored.</li>
     <li>The developer runs no server, collects no telemetry or analytics, requires no account, and does not sell, rent or share your data.</li>
-    <li>The extension requests <code>storage</code>, <code>unlimitedStorage</code>, <code>contextMenus</code>, content-script and host permissions for the built-in providers, and optional host permissions for the custom endpoints you authorize. It does not request <code>tabs</code>, <code>activeTab</code>, <code>scripting</code>, <code>webRequest</code> or <code>cookies</code>.</li>
+    <li>Opening the settings page requests the latest release information from GitHub's public API. The request carries no page text, credentials, browsing history or device identifiers, and the result is cached locally for 6 hours.</li>
+    <li>The extension requests <code>storage</code>, <code>unlimitedStorage</code>, <code>contextMenus</code>, content-script and host permissions for the built-in providers, and optional host permissions for the custom endpoints you authorize. It does not request <code>tabs</code>, <code>activeTab</code>, <code>scripting</code>, <code>webRequest</code> or <code>cookies</code>. Firefox builds also declare <code>websiteContent</code> and <code>browsingActivity</code> to addons.mozilla.org, matching the data access described above.</li>
   </ul>
-  <p>Contact: <a href="https://github.com/IsNotChangchengY/Plumet/issues">https://github.com/IsNotChangchengY/Plumet/issues</a> · Effective date: 2026-11-22</p>
+  <p>Contact: <a href="https://github.com/IsNotChangchengY/Plumet/issues">https://github.com/IsNotChangchengY/Plumet/issues</a> · Effective date: 2026-12-13</p>
 
   <footer>
     <p>羽译（Plumet）· 本页源码位于仓库 <code>docs/privacy.html</code>，修改历史可在 <a href="https://github.com/IsNotChangchengY/Plumet">GitHub</a> 查看。</p>

@@ -1,6 +1,6 @@
 # 商店上架文案与素材
 
-> Chrome Web Store 与 Microsoft Edge Add-ons 的提交手册：两店通用的文案、权限理由、隐私披露、审核测试说明、截图清单与提交流程。当前版本 **1.0.0**。商店后台的字段名、字数上限与勾选项会随控制台更新，最终以提交页面为准；本文件负责「填什么」与「为什么这样填」。
+> Chrome Web Store 与 Microsoft Edge Add-ons 的提交手册：两店通用的文案、权限理由、隐私披露、审核测试说明、截图清单与提交流程。当前版本 **1.1.0**。商店后台的字段名、字数上限与勾选项会随控制台更新，最终以提交页面为准；本文件负责「填什么」与「为什么这样填」。
 
 维护规则：功能变化改第 2 节；权限或内置服务商变化改第 3、4 节并同步[隐私政策页](privacy.html)；界面或品牌变化重做第 6 节素材。文档维护规则见 [docs/README.md](README.md)。
 
@@ -9,8 +9,8 @@
 | 项目 | 值 |
 |---|---|
 | 名称 | 羽译（manifest 的 `name` 是 `__MSG_extName__`，实际文案在 `public/_locales/zh_CN/messages.json`；商店展示名不改） |
-| 当前版本 | 1.0.0（`package.json` 与 `public/manifest.json` 两处必须一致） |
-| 上传包 | `pnpm package` 生成的 `release/yuyi-1.0.0.zip`，zip 根目录下直接是 `manifest.json` |
+| 当前版本 | 1.1.0（`package.json` 与 `public/manifest.json` 两处必须一致） |
+| 上传包 | `pnpm package` 生成的 `release/yuyi-1.1.0.zip`，zip 根目录下直接是 `manifest.json` |
 | 定价 | 免费，无内购 |
 | 隐私政策 URL | https://isnotchangchengy.github.io/Plumet/privacy.html |
 | 源码 / 支持 | https://github.com/IsNotChangchengY/Plumet（问题反馈走 Issues） |
@@ -265,9 +265,9 @@ Privacy: no account, analytics or developer server; history, vocabulary and cach
 
 ## 7. 提交前检查清单
 
-- [ ] `package.json` 与 `public/manifest.json` 的版本一致，且与要提交的包名一致（当前 1.0.0）。
+- [ ] `package.json` 与 `public/manifest.json` 的版本一致，且与要提交的包名一致（当前 1.1.0）。
 - [ ] `pnpm check` 全绿（类型 + 单测 + 构建 + verify + docs:check）。
-- [ ] `pnpm package` 生成 `release/yuyi-1.0.0.zip`；解压后 zip 根目录直接是 `manifest.json`。
+- [ ] `pnpm package` 生成 `release/yuyi-1.1.0.zip`；解压后 zip 根目录直接是 `manifest.json`。
 - [ ] 解压包里 `_locales/zh_CN/messages.json` 存在，且 `manifest.json` 的 `name` / `description` 是 `__MSG_extName__` / `__MSG_extDesc__`。
 - [ ] 本地手动加载解压包过一遍 AGENTS.md 第 10 节的冒烟清单（权限瘦身后尤其要过划词与网页翻译）。
 - [ ] 隐私政策 URL 返回 200（https://isnotchangchengy.github.io/Plumet/privacy.html）。
@@ -284,7 +284,7 @@ Privacy: no account, analytics or developer server; history, vocabulary and cach
 ### 8.1 Chrome Web Store
 
 1. 注册开发者账号并支付 5 美元一次性费用（Chrome Web Store Developer Dashboard），完成邮箱与发布者验证。
-2. 「新增项目」上传 `release/yuyi-1.0.0.zip`。
+2. 「新增项目」上传 `release/yuyi-1.1.0.zip`。
 3. 填写商店信息：名称、简短描述、详细描述、类别、语言、5 张截图、图标、可选宣传图、隐私政策 URL、支持 URL。
 4. 填写「隐私」页：单一用途、逐项权限理由、远程代码、数据使用与三项认证（见第 3、4 节）。
 5. 填写测试说明（见第 5 节），提交审核。审核通常数个工作日；期间不要重复提交同一版本。
@@ -292,7 +292,7 @@ Privacy: no account, analytics or developer server; history, vocabulary and cach
 ### 8.2 Microsoft Edge Add-ons
 
 1. 用 Microsoft 账号注册 Partner Center 的 Microsoft Edge 程序（免费）。
-2. 新建扩展，上传同一个 `release/yuyi-1.0.0.zip`。
+2. 新建扩展，上传同一个 `release/yuyi-1.1.0.zip`。
 3. 填写商店信息：名称、简短 / 详细描述、类别、语言、搜索词、5 张 1280×800 截图、300×300 store logo、隐私政策 URL、支持 URL。
 4. **listing 语言**：Edge 按包内 `_locales` 识别 listing 语言（旧包无本地化时只给 English (United States)，Add a language 无选项）；包内已有 `_locales/zh_CN` 与 `default_locale: "zh_CN"`，重新上传后应识别出中文（简体），在 Edit details 里填中文即可。若仍只给 en-US，直接在唯一 listing 填中文——回退展示同样过审（待核实）。
 5. 填写权限理由（见第 3 节）。提交页询问 **Does a tester need credentials, accounts, or any other info to test your extension?** 时选 **No**：扩展不需要账号与测试密钥，装好即用；AI 检查与润色属可选能力（需用户自备 Key），不必提供任何密钥。选 No 后 **Notes for certification** 字段会置灰、不可填写，直接点提交即可（实测 2026-11-22；页面上那句通用 warning 不适用于这种情况）。认证通常 1–7 个工作日。
