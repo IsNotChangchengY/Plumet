@@ -1,198 +1,137 @@
 # 服务商对接规范
 
-> 改动服务商层时，同步本文件与 `AGENTS.md`；维护与同步规则见 [README.md](README.md)。
+> 只记契约、字段、协议与实测差异；缓存、路由、UI 见 `AGENTS.md`，文档规则见 [README.md](README.md)。
 
-## 1. 契约
+## 1. 契约与就绪
 
-所有服务商实现 `src/core/providers/types.ts`：
+`TranslateProvider`（`src/core/providers/types.ts`）含 `id`、`label`、`kind: 'mt' | 'ai'`、`translate(request)`。翻译引擎 id 为 `ai:<providerId>` 或 `mt:<baidu|microsoft|google-free|mymemory>`；词典独立，见第 6 节。
 
-```ts
-interface TranslateProvider {
-  id: string            // 'ai:<providerId>' | 'mt:baidu' | 'mt:microsoft' | 'mt:google-free' | 'mt:mymemory'
-  label: string         // 显示在弹窗与设置里
-  kind: 'mt' | 'ai'
-  translate(request: TranslateRequest): Promise<TranslateResponse>
-}
-```
+- `TranslateRequest`：`segments`、`sourceLang`（可为 `auto`，MT 自行转码或本地检测）、`targetLang`、可选 `context` / `glossary` / `signal` / `onDelta`。上下文与术语只用于 AI 消歧，提示词限定只译【原文】；MT 忽略二者，缓存键也不计。
+- `TranslateResponse`：`segments`、`engineLabel`，可选 `model`、`detectedLang`。
+- `onDelta` 只在 AI 单段且调用方传入时为真流式；其余无增量，MT 仅在返回后推整段或整批。服务商层不做失败降级：未就绪报 `config`，运行失败报原始错误。
 
-- `request.segments`：要翻译的文本段（弹窗一般 1 段，网页翻译一批 8 段、划词 1 段）。
-- `request.sourceLang`：可能是 `auto`，MT 服务商需要自己处理（`lang-map.ts` 转码，或本地检测）。
-- `request.context / glossary`：上下文与术语表，MT 可忽略；网页翻译不传 context（见第 9 节）。划词上下文由 `src/content/context.ts` 与 `src/content/structure.ts` 组装（标题 / 网站 / 段落窗口 / 章节标题链 / 相邻段（评论区与聊天列表按对话顺序取上下各最多 2 条评论/消息） / 列表 / 表格，范围与长度由 `selectionContextScope` / `selectionContextChars` 控制），对 AI 引擎只作消歧依据（prompt 明确「只翻译【原文】」），并对 AI 引擎参与缓存键（MT 引擎忽略上下文，也不计入键）。
-- `request.onDelta`：有就推流（AI 单段实现；百度/微软按批整段推）。
-- `request.signal`：取消。
-- 网页翻译在协议层用 `TranslateJobRequest.silent` 标记「不要写历史」，服务商层无感知。
+就绪条件（`src/core/providers/services.ts`）：`mt:google-free` / `mt:mymemory` 服务开关开启；`mt:baidu` AppID 与密钥非空；`mt:microsoft` Key 非空，区域与 Endpoint 可选；`ai:<id>` Base URL、模型、API Key 均非空，`localhost` / `127.0.0.1` 免 Key。检查、润色只用 AI：槽位空时按翻译面板顺序找首个可用 AI，再从已添加的 AI 中找；都没有报 `config`。
 
-引擎层（`src/core/engine.ts`）负责：查缓存 → 取指定引擎 → 写缓存；网页翻译的段如果带内联标记，还要在发往 `mt:` 引擎时换占位符、回包还原并校验（坏段单独重发，见 6.3）。**没有失败降级**。翻译面板勾了多个引擎时，`src/background/jobs.ts` 按 `engineIds` 逐个并发调用它，每个引擎各走一遍这套流程，互不共享缓存判断结果。
+## 2. 错误映射
 
-词典是另一套契约（`src/core/dictionary/types.ts` 的 `DictionaryProvider`：`lookup(word, signal)` 返回 `DictionaryEntry | null`，`null` = 词典未收录），不参与引擎路由、不带凭证字段；见第 10 节。
-
-## 2. 引擎就绪与错误策略
-
-服务是否可用由 `src/core/providers/services.ts` 判定，UI 与运行时共用同一份结果：
-
-| 引擎 | 就绪条件 |
-|---|---|
-| `mt:google-free` / `mt:mymemory` | 服务开关未关闭 |
-| `mt:baidu` | AppID 与密钥都填了 |
-| `mt:microsoft` | 订阅 Key 填了（区域可选） |
-| `ai:<id>` | Base URL、模型、API Key 都填了；`localhost` / `127.0.0.1` 不要求 Key |
-
-规则：
-
-1. 引擎列表（弹窗与设置页的多选菜单）只列**就绪**的服务；已选中但后来失效的仍保留在列表里并标出缺失项，旁边给「去配置」。
-2. 引擎未就绪时直接抛 `config`，**不发请求、不换引擎**；多引擎里只有那一张结果卡报错。
-3. 主引擎就绪但运行时失败（网络、限流、返回格式），同样直接报错，不再尝试别的通道。
-4. 检查 / 润色的「自动」= 按翻译面板的勾选顺序找第一个可用 AI，一个都没有就报 `config`。
-
-## 3. 新增一个服务商（三步）
-
-1. 在 `src/core/providers/mt/` 或 `src/core/providers/ai/` 新建文件，导出 `createXxxProvider()`。
-2. 在 `src/core/providers/services.ts` 里加服务定义（显示名、标签、凭证字段、申请入口、额度说明、申请步骤），并在 `missingMtFields()` / `createMtProvider()` 里补判定与工厂。
-3. `registry.ts` 的 `listEngines()` / `resolveEngine()` 会自动带出它；设置页 `src/options/ServicesSection.tsx` 会自动渲染凭证表单与「测试连接」。
-   需要新凭证字段时，在 `src/storage/settings.ts` 的 `MtServiceConfig` 加字段并补 `normalizeSettings()` 的收敛。
-
-新增词典服务同理，见第 10 节末尾。
-
-请求统一用 `src/core/providers/http.ts` 的 `fetchWithTimeout()`（90 秒超时 + 取消联动）与 `ensureOk()`（把 HTTP 状态映射成中文错误）。
-
-## 4. 错误码（UI 会原样展示）
+请求走 `src/core/providers/http.ts` 的 `fetchWithTimeout()`（默认 90 秒，联动 `signal`）与 `ensureOk()`，抛 `AppError`，界面原样显示提示。
 
 | code | 触发 | 提示 |
 |---|---|---|
-| `auth` | 401/403、百度 52003/54001 | 密钥无效、签名错误或没有权限 |
-| `config` | 404、未选引擎、凭证缺失、语言方向不支持 | 配置不对，去设置页 |
-| `quota` | 429、百度 54003/54004/54005 | 请求过频或额度不足 |
-| `network` | 超时、TypeError、5xx、百度 52001/52002 | 网络不通或服务端出错 |
-| `parse` | 返回格式不符、段数不一致 | 服务商返回了意外数据 |
+| `auth` | HTTP 401/403；百度 52003、54001 | 密钥、签名或权限有误 |
+| `config` | HTTP 404；未选引擎、缺凭证、方向不支持；百度 54000、58000、58001、58002、90107 | 配置不对，去设置页 |
+| `quota` | HTTP 429；百度 54003、54004、54005 | 请求过频或额度不足 |
+| `network` | 90 秒超时、TypeError、HTTP 5xx；百度 52001、52002 | 网络不通或服务端出错 |
+| `parse` | 格式不符、段数不符、非法或空 JSON | 服务商返回意外数据 |
 | `abort` | 用户取消 | 已取消 |
+| `unknown` | 其余 HTTP 状态或百度错误码 | 原始信息或通用失败提示 |
 
-## 5. AI 适配（OpenAI 兼容）
+## 3. AI 适配（OpenAI 兼容）
 
-- 端点：`{baseUrl}/chat/completions`，`Authorization: Bearer <key>`（key 为空时不发，兼容 Ollama）。
-- 单段 + 有 `onDelta`：`stream: true`，逐行解析 `data: {...}`（`[DONE]` 结束）。
-- 多段：请求 JSON，提示模型只返回 `{"translations": [...]}`；用 zod 校验；条数不一致直接报 `parse`（避免段落错位）。
-- 批量上限：单批 16 段 / 2200 字符，超出自动分组，串行发送。
-- 内置预设（`src/core/providers/ai/presets.ts`）：OpenAI / ChatGPT、Gemini、Grok（xAI）、DeepSeek、硅基流动、Moonshot、智谱、通义兼容模式、Ollama、LM Studio、自定义。
-- Gemini 走 Google 官方的 OpenAI 兼容层：Base URL `https://generativelanguage.googleapis.com/v1beta/openai`，不需要单独适配器（待实测：流式与批量 JSON 的稳定性）。
-- Grok 用 `https://api.x.ai/v1`；ChatGPT 即 OpenAI 官方接口，必须自备 API Key（网页版没有公开接口）。
-- 思考强度：`AiProviderConfig.reasoningEffort` 取 `'' | 'low' | 'medium' | 'high'`，空串（设置页显示「跟随模型默认」）时**请求体里不带 `reasoning_effort`**，只有选了档位才下发。OpenAI 兼容层对它支持不一致（不支持的模型或网关直接 400），所以默认不下发；档位对该服务的翻译、检查、润色与「授权并测试」都生效。
+- `POST {baseUrl}/chat/completions`（去尾部 `/`）。JSON：`model`、`messages`、`stream`、`temperature`（非数值时 0.3）；Key 非空才带 `Authorization: Bearer <key>`（Ollama 空 Key 不发）。
+- 单段且传 `onDelta`：`stream: true`，逐行解析 `data: {...}` 取 `choices[0].delta.content`，`[DONE]` 止；单段无 `onDelta` 时用非流式 `choices[0].message.content`；润色恒流式。
+- 多段：非流式、串行分组，每组 **≤16 段 / 2200 字符**；要求只回 `{"translations":[...]}`，经 `extractJsonObject()` + zod 校验，条数不符直接 `parse`，防段落错位。多段即便传了 `onDelta` 也整批返回后推送。
+- 预设（`src/core/providers/ai/presets.ts`）：OpenAI / ChatGPT、Gemini、Grok（xAI）、DeepSeek、硅基流动、Moonshot、智谱、通义千问兼容模式、Ollama、LM Studio、自定义；模型名只是建议，可手改。
+- Gemini 走官方 OpenAI 兼容层，Base URL 为 `https://generativelanguage.googleapis.com/v1beta/openai`（不是 `/v1beta/models`），复用适配器（流式与批量 JSON 稳定性待实测）。Grok 用 `https://api.x.ai/v1`；ChatGPT 是 OpenAI 官方接口，须自备 API Key，网页版无公开接口。
+- `AiProviderConfig.reasoningEffort` 为 `'' | 'low' | 'medium' | 'high'`。空串即设置页「跟随模型默认」，请求体**不带 `reasoning_effort`**，选档位才发；兼容层支持不一，老模型或网关可能直接 400。档位对该服务的翻译、检查、润色与「授权并测试」均生效。
+- 内置厂商域名写入 `public/manifest.json` 的 `host_permissions`，装好即用；自定义 / 本地端点走 `optional_host_permissions`，设置页「授权并测试」在点击中调 `chrome.permissions.request()`（须用户手势；权限模式不带端口）。
 
-**权限**：固定厂商域名已写进 `public/manifest.json` 的 `host_permissions`，装好即可用；自定义 / 本地端点仍走 `optional_host_permissions` + 设置页点击「授权并测试」触发 `chrome.permissions.request()`（浏览器要求用户手势；模式里不能带端口）。
+### 检查与润色
 
-## 6. 需要凭证的机器翻译
+- 检查：`/chat/completions`，`stream: false`，要求只返回 `{"issues":[{"quote","replacement","category":"grammar|spelling|punctuation|word-choice|style|other","severity":"error|warning|info","explanation"}]}`。`extractJsonObject()` 剥代码块 / 前后缀 → `JSON.parse` → zod；未知 `category` / `severity` 以 `.catch()` 回退 `other` / `warning`，不整条失败。解析失败把上次输出截断回灌、修复重试一次，仍失败报 `parse`；分段调用时每段回传进度。
+- 润色：`/chat/completions`，`stream: true`，只输出润色后全文；diff 与修改清单由前端算，不让模型给偏移或理由。整段一次调用，保留事实与格式；空结果报 `parse`。
 
-### 6.1 百度翻译（`src/core/providers/mt/baidu.ts`）
+## 4. 机器翻译
 
-- 端点：`POST https://fanyi-api.baidu.com/api/trans/vip/translate`，`application/x-www-form-urlencoded`。
-- 参数：`q / from / to / appid / salt / sign`，`sign = md5(appid + q + salt + 密钥)` 32 位小写。
-- **浏览器没有 MD5**（`crypto.subtle` 只有 SHA 系），所以自带一份纯 TS 实现 `src/core/providers/mt/md5.ts`，用已知向量与 Node `crypto` 对拍（`tests/services.test.ts`）。
-- 语言码要转换（`src/core/providers/lang-map.ts`）：`zh-CN→zh`、`zh-TW→cht`、`ja→jp`、`ko→kor`、`fr→fra`、`es→spa`、`ar→ara`；`auto` 直传。
-- 限制：单次 `q ≤ 6000` 字节（适配器按 5500 字节切分）；标准版 QPS = 1，适配器用 1 秒间隔串行排队，网页翻译一批 8 段会明显变慢。
-- 多段：先把多段用换行拼成一条 `q`，按 `trans_result` 数组还原（官方按行返回正常；条数不符自动退回逐段请求）。**但百度会把行内的 `<yN>` 当 HTML 标签跨行重排/补全/泄漏**，所以网页翻译的标记在引擎层先换成 `【N】` 占位符再发（见 6.3）。
-- 单段内含换行（划词多行选区、弹窗粘贴多行）：百度会把它当多条 query 返回，不能按 1 段校验，走 `parseBaiduLines()` 把 `dst` 按行拼回 `\n`。
-- 错误码映射见第 4 节；返回体是 200 + `error_code`，不是 HTTP 错误，适配器解析后抛 `AppError`。
-- 免费额度以开放平台定价为准（个人认证约 5 万字符/月）。
+### 4.1 百度翻译（`src/core/providers/mt/baidu.ts`）
 
-### 6.2 微软 / 必应翻译（`src/core/providers/mt/microsoft.ts`）
+- `POST https://fanyi-api.baidu.com/api/trans/vip/translate`，`application/x-www-form-urlencoded`；参数 `q / from / to / appid / salt / sign`，`sign = md5(appid + q + salt + 密钥)` 的 32 位小写。浏览器无 `crypto.subtle` MD5，用纯 TS `src/core/providers/mt/md5.ts`；改签名跑 `tests/services.test.ts`（已知向量与 Node `crypto` 对拍）。
+- 语言码（`src/core/providers/lang-map.ts`）：`zh-CN→zh`、`zh-TW→cht`、`ja→jp`、`ko→kor`、`fr→fra`、`es→spa`、`ar→ara`，`auto` 与其余原码直传。
+- 官方单次 `q ≤ 6000` 字节；`chunkByBytes()` 按 UTF-8 以 **5500 字节**为上限切。标准版 **QPS = 1**：模块级 1 秒时间片 `waitForSlot()` 串行排队，网页翻译一批 8 段会明显变慢，批内不得加并发（否则 54003）。
+- 多段各段无换行、拼后 ≤5500 字节时用 `\n` 拼成一条 `q`，按 `trans_result[]` 还原并验条数；官方按行返回，条数不符（`parse`）才退回逐段。单段含 `\n`（多行划词、弹窗粘贴）时返回多条 `trans_result`，不能按 1 段调 `parseBaidu()`，改走 `parseBaiduLines()` 把各条 `dst` 拼回 `\n`。
+- 百度会把行内 `<yN>` 当 HTML 标签跨行重排 / 补全 / 泄漏；网页翻译标记由引擎层先换 `【N】`，见 4.3。
+- 错误可能是 HTTP 200 + 响应体 `error_code`；解析先检查并按第 2 节抛 `AppError`，未知码为 `unknown`。个人认证免费额度约 5 万字符/月，以开放平台定价为准。
 
-「必应翻译」与「微软翻译」是同一条 Azure AI Translator v3 接口，只做一份适配器。
+### 4.2 微软 / 必应翻译（`src/core/providers/mt/microsoft.ts`）
 
-- 端点：`POST {endpoint}/translate?api-version=3.0&to=zh-Hans[&from=en]`，默认 `https://api.cognitive.microsofttranslator.com`，可在设置里换成自定义 Endpoint（VNET / 私有资源）。
-- 头：`Ocp-Apim-Subscription-Key`、`Ocp-Apim-Subscription-Region`（区域资源必填，全球资源可空）、`Content-Type: application/json`。
-- 体：`[{ "text": "..." }]`，单次 ≤ 100 条 / 5 万字符；响应 `[{ translations: [{ text, to }], detectedLanguage }]`。
-- 语言码用 BCP-47：`zh-CN→zh-Hans`、`zh-TW→zh-Hant`；源语言为 `auto` 时不传 `from`。
-- 免费层 F0 约 200 万字符/月（以官网为准）。
+「必应翻译」与「微软翻译」是同一条 Azure AI Translator v3 接口，共用一个适配器。
 
-### 6.3 内联标记（网页翻译）
+- `POST {endpoint}/translate?api-version=3.0&to=zh-Hans[&from=en]`；默认 `https://api.cognitive.microsofttranslator.com`，可配自定义 Endpoint（VNET / 私有资源），去尾部 `/`。
+- 请求头：`Ocp-Apim-Subscription-Key`、`Content-Type: application/json`；`Ocp-Apim-Subscription-Region` 只在填了区域时发送（区域资源必填，全球资源可空）。403 多为区域不匹配或 Key 无效。
+- 请求体 `[{ "text": "..." }]`；上限 **100 条 / 5 万字符**，超限由 `src/core/providers/batch.ts` 串行分批。响应 `[{ translations: [{ text, to }], detectedLanguage }]`，逐项取 `translations[0].text` 并验条数。
+- 语言码为 BCP-47：`zh-CN→zh-Hans`、`zh-TW→zh-Hant`；源语言 `auto` 不传 `from`。免费层 F0 约 200 万字符/月，以官网为准。
 
-- canonical 形态是 `<yN>…</yN>`：`src/content/page/inline.ts` 打标，AI 提示词要求原样保留（`PROMPT_VERSION` 3）。
-- `mt:` 引擎统一走占位符：`src/core/engine.ts` 的 `toPlaceholderMarkup()` 把 `<yN>` / `</yN>` 换成 `【N】` / `【/N】`（U+3010 / U+3011）再发，回包 `fromPlaceholderMarkup()` 还原；只转换含 canonical 标记的段，原文自带占位符语法的段落由采集层直接退纯文本。
-- 百度标准版实测（2026-11-25）：`<y0>` 在批量拼行里会被当 HTML 标签跨段重排/补全/泄漏，单段有时保留、行为不一致；`【0】` / `【/0】` 在 3 行与 5 行批量里都原样保留、位置正确。其他写法不可用：`{{0}}` 变全角 `｛｛0｝｝`；`[[0]]` 与 `<0>` 被剥掉；`&lt;y0&gt;` 分号变全角。
+### 4.3 内联标记（网页翻译）
+
+- canonical 形态 `<yN>…</yN>` 由 `src/content/page/inline.ts` 生成；AI 提示词要求原样保留，`PROMPT_VERSION` 为 3。
+- `mt:` 引擎由 `src/core/engine.ts` 的 `toPlaceholderMarkup()` 把 `<yN>` / `</yN>` 换成 `【N】` / `【/N】`（U+3010 / U+3011）再发，`fromPlaceholderMarkup()` 还原。只转含 canonical 标记的段；原文自带占位符语法的段由采集层退纯文本。
+- 百度标准版实测（2026-11-25）：`<y0>` 在批量拼行里会被当 HTML 标签跨段重排 / 补全 / 泄漏，单段有时保留、行为不一致；`【0】` / `【/0】` 在 3 行与 5 行批量中均原样保留、位置正确。其他写法不可用：`{{0}}` 变全角 `｛｛0｝｝`；`[[0]]` 与 `<0>` 被剥掉；`&lt;y0&gt;` 的分号变全角。
 - 其他引擎（待验证）：MyMemory 单段保留 `【0】`；谷歌免费通道此前保留原始 `<y0>`；微软 / Azure 按纯文本处理（预期会剥标签，未复测）。
-- 工程兜底：回包逐段校验（每个编号恰好成对一次、可重排不可嵌套、编号连续），失败单独重发一次，仍失败保留原译文、由页面侧降级纯文本；坏译文不写缓存，坏缓存条目读入即丢弃重译。改 `<yN>` 规则必须升 `PROMPT_VERSION`。
+- 兜底：回包逐段验每个编号恰好成对一次、可重排不可嵌套、编号连续；坏段单独重发一次（仍用同一引擎），仍失败保留原译文、由页面侧降级纯文本。坏译文不写缓存，坏缓存读入即丢弃重译。改 `<yN>` 规则必须升 `PROMPT_VERSION`。
 
-## 7. 免费通道实测记录（2026 年实测，环境：本机 Edge 157；Chrome 158 同属 Chromium 内核，可复用同一结论）
+### 4.4 免费通道
 
-2026 年实测，环境本机 Edge 157；Chrome 158 同属 Chromium 内核，结论可复用。
+- 谷歌免费：`GET https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=zh-CN&q=…&q=…`；返回 `[["译文","en"],…]`，也见过扁平形式，`parseGoogleFree()` 两种都兼容。按 **20 段 / 3000 字符**切分。非官方接口，可能随时变化或限流。
+- MyMemory：`GET https://api.mymemory.translated.net/get?q=…&langpair=en|zh-CN`；取 `responseData.translatedText`。不支持 `auto`，先 `detectLang()`。单次约 500 字节，按 400 字符切（优先 `. ` / `。` / 换行处），片段间停 150ms；warning 文本含 `mymemory warning` 或 `quota` 映射为 `quota`。
+- AI 长文按段计费，网页翻译默认走免费通道；无失败降级，关掉的免费通道不会被悄悄启用，省额度靠缓存与手动切引擎。
+
+### 4.5 免费 / 免 Key 通道实测（2026 年）
+
+本机 Edge 157；Chrome 158 同属 Chromium，可复用结论。
 
 | 通道 | 结果 | 结论 |
 |---|---|---|
-| `clients5.google.com/translate_a/t?client=dict-chrome-ex` | 200；多 `q` 正常；1200 字符正常 | ✅ 默认免费 MT |
-| `translate.googleapis.com/translate_a/single?client=gtx` | 429 | ⚠️ 仅备用，未接入 |
-| `edge.microsoft.com/translate/auth` | 404（免 Key 路径失效） | ❌ 不接入 |
-| `www.bing.com/ttranslatev3`（无 IG/IID） | 200 但空体 | ❌ 需页面 token；必应改走 Azure v3 |
-| `api.mymemory.translated.net/get` | 200，`responseData.translatedText` | ✅ 免费兜底（约 5000 字符/天） |
-| `fanyi.youdao.com/translate?doctype=json` | 返回 HTML | ❌ 旧接口下线 |
-| `transmart.qq.com/api/imt` | `Auth-Failed` | ❌ 需鉴权 |
-| LibreTranslate 公共实例 | 403 | ❌ |
-| DeepSeek `api.deepseek.com/v1` | 401（无 Key）→ 网络可达 | ✅ 走用户 Key |
-| `dict.youdao.com/jsonapi?q=hello` | 200；`simple`/`ec`/`ee`/`wfs`/`blng_sents_part`/`phrs`；未收录只回 `input/meta` | ✅ 词典主通道 |
-| `dict.youdao.com/dictvoice?audio=hello&type=1` / `type=2` | 200 `audio/mpeg`（约 11.5 / 10.6 KB） | ✅ 英式 / 美式发音 |
-| `api.dictionaryapi.dev/api/v2/entries/en/hello` | 200；不存在 404 + `{"title":"No Definitions Found"}` | ✅ 英英词典 |
+| `clients5.google.com/translate_a/t?client=dict-chrome-ex` | 200；多 `q`、1200 字符正常 | 默认免费 MT |
+| `translate.googleapis.com/translate_a/single?client=gtx` | 429 | 仅备用，未接入 |
+| `edge.microsoft.com/translate/auth` | 404 | 免 Key 路径失效，不接入 |
+| `www.bing.com/ttranslatev3`（无 IG/IID） | 200 但空体 | 需页面 token；必应走 Azure v3 |
+| `api.mymemory.translated.net/get` | 200，`responseData.translatedText` | 免费兜底，约 5000 字符/天 |
+| `fanyi.youdao.com/translate?doctype=json` | 返回 HTML | 旧接口下线 |
+| `transmart.qq.com/api/imt` | `Auth-Failed` | 需鉴权 |
+| LibreTranslate 公共实例 | 403 | 不接入 |
+| DeepSeek `api.deepseek.com/v1` | 无 Key 401 → 网络可达 | 走用户 Key |
+| `dict.youdao.com/jsonapi?q=hello` | 200；`simple` / `ec` / `ee` / `wfs` / `blng_sents_part` / `phrs` | 词典主通道；未收录见 6.2 |
+| `dict.youdao.com/dictvoice?audio=hello&type=1` / `type=2` | 200 `audio/mpeg`（约 11.5 / 10.6 KB） | 英式 / 美式发音 |
+| `api.dictionaryapi.dev/api/v2/entries/en/hello` | 200；不存在 404 + `{"title":"No Definitions Found"}` | 英英词典 |
 
-- 谷歌免费通道：`GET https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=zh-CN&q=…&q=…`；返回 `[["译文","en"],…]`（也见过扁平形式，解析函数两种都兼容）；适配器按 20 段 / 3000 字符切分。非官方接口，可能随时变化或限流。
-- MyMemory：`GET api.mymemory.translated.net/get?q=…&langpair=en|zh-CN`；不支持 `auto`，先用 `detectLang()` 检测；单次约 500 字节，适配器按 400 字符切片并在片段间停 150ms；超额返回 warning，已映射成 `quota` 错误。
+## 5. 新增翻译服务
 
-## 8. 检查与润色的模型调用（M2）
+新增 MT：在 `src/core/providers/mt/` 实现并导出工厂；在 `src/core/providers/services.ts` 配显示名、凭证、就绪判定、申请入口与工厂，`src/core/providers/registry.ts` 与设置页自动带出。新增凭证字段同步 `src/storage/settings.ts` 的 `MtServiceConfig` 与 `normalizeSettings()`。新增 OpenAI 兼容 AI 只需在 `src/core/providers/ai/presets.ts` 加预设。
 
-两条链路都只走 AI（免费机器翻译做不了这些）：
+## 6. 词典接口
 
-- 检查：`/chat/completions`，`stream: false`，要求模型只返回
-  `{"issues":[{"quote":"原文片段","replacement":"改法","category":"...","severity":"...","explanation":"一句中文"}]}`。
-  解析顺序：`extractJsonObject()` 剥代码块 → `JSON.parse` → zod（未知 category/severity 用 `.catch()` 回退，不整条失败）→ 失败一次修复重试（把上次输出回灌给模型）→ 仍失败报 `parse`。
-- 润色：`/chat/completions`，`stream: true`，只要润色后的全文；diff 由前端算，不让模型描述改动。
-- 分段：检查按 1400 字符切段、串行调用，每段 emit 一次 `progress`；润色整段一次调用。
-- 润色「原文 / 润色稿」的判定都在前端，不依赖模型输出结构。
+词典独立于翻译引擎：`src/core/providers/dict/` 各服务实现 `DictionaryProvider`，由 `src/core/dictionary/lookup.ts` 调用并缓存（细节见 `AGENTS.md`）。
 
-## 9. 成本与限流
-
-- AI 长文翻译很贵：网页翻译默认走免费通道，切到 AI 时按段计费。
-- 网页翻译分批 8 段 / 1200 字符、最多 2 批并发；批次先查主缓存（命中直接回），未命中再按段查 `cache.segments.v1`、只发没译过的段（部分命中整批取回、不推流），同页重翻基本零成本，改版后没变的段落与站内重复句子也不重翻。
-- 缓存键 = 引擎 + 修订（AI 为提示词版本 + 模型，MT 固定值）+ 语言 + 上下文（仅 AI 计入）+ 原文；上下文与原文都归一空白/零宽/换行写法（保留段落结构）。主缓存 ≤1000 条、段缓存 ≤3000 条，TTL 7 天且**滑动过期**（命中刷新并作 LRU 顺序），常翻句子不会因存满 7 天突然重花钱。改 prompt / 换模型 / 换引擎都会正确失效。
-- AI 适配器内部再按 16 段 / 2200 字符串行分组；网页翻译并发只在批次层。
-- 划词翻译跑**整组已勾选引擎**（`engineIds` = `translateEngines`），按顺序出结果卡；网页翻译只跑主引擎。AI 引擎的上下文（标题 + 网站 + 段落/结构，随范围设置变化）进缓存键，同一个词在不同段落各请求一次是刻意行为；MT 不读上下文，同句跨页面直接复用。选区超 2000 字只带标题与网站。
-- 网页翻译刻意**不带** context（只带语言对）：一批 8 段已提供局部连贯性，按页面语境写缓存会让同一句在每个网站各存一份；段缓存同样不含上下文，所以同句跨页面、跨批次都能复用。
-- 没有失败降级后，「省额度」只能靠缓存与手动切引擎；关掉的免费通道不会再被悄悄使用。
-
-## 10. 词典接口
-
-单词查词走独立于翻译引擎的一条链路：`src/core/providers/dict/` 下每个服务实现 `DictionaryProvider`，由 `src/core/dictionary/lookup.ts` 统一调用并做持久缓存（键 `服务:小写词`，TTL 24 小时滑动、命中刷新时间、上限 200 条，落盘在 `chrome.storage.local` 的 `dict.v1`；过期与坏条目读入即丢弃，SW 被回收后仍能命中）。
-
-### 10.1 契约
+### 6.1 契约
 
 ```ts
 interface DictionaryProvider {
-  id: 'youdao' | 'freedict'
-  label: string
-  capabilities: DictionaryCapabilities
+  id: 'youdao' | 'freedict'; label: string
+  capabilities: DictionaryCapabilities; supportsChinese: boolean
   lookup(word: string, signal?: AbortSignal): Promise<DictionaryEntry | null>
 }
 ```
 
-- 返回 `null` 表示**词典未收录**（不是错误），调用方回退翻译。
-- 查询词分两个方向：`en-zh`（英文词查中文）与 `zh-en`（1–4 个汉字查英文）；`DictionaryEntry.direction` 标明结果方向，`supportsChinese` 标明服务能不能查中文词（Free Dictionary 不能，`lookupWord()` 对这种组合直接抛 `config`，调用方不显示「词典查询失败」）。
-- 网络、HTTP、解析失败抛 `AppError`；调用方同样回退翻译并带 `notice`——查词是增强功能，这是唯一允许的降级。
-- `DictionaryEntry` 的六个字段与 `settings.dictionary.sections` 一一对应：`phonetics / translations / definitions / forms / examples / phrases`。
-- 展示开关只影响渲染；抓取始终取全量字段，切换开关不用重新请求。
+- 定义在 `src/core/dictionary/types.ts`。返回 `null` = 未收录（非错误）；网络、HTTP、解析失败抛 `AppError`。调用方统一回退翻译并附 `notice`，这是唯一允许的降级；命中词典不再走翻译。
+- 方向 `en-zh`（英文查中文）或 `zh-en`（1–4 个汉字查英文），`DictionaryEntry.direction` 标明结果方向。`supportsChinese` 标明能否查中文：Free Dictionary 为 `false`，界面 `dictionaryQueryFor()` 跳过，后台 `lookupWord()` 对该组合直接抛 `config`，不显示「词典查询失败」。
+- `DictionaryEntry` 六类：`phonetics / translations / definitions / forms / examples / phrases`。`settings.dictionary.sections` 与 `capabilities` 的键为 `phonetic / translation / definition / forms / examples / phrases`。开关只裁剪展示；抓取始终取全量，切换无需重查。
 
-### 10.2 有道词典（`src/core/providers/dict/youdao.ts`）
+### 6.2 有道词典（`src/core/providers/dict/youdao.ts`）
 
-- 端点：`GET https://dict.youdao.com/jsonapi?q=<词>`，免 Key、无凭证。
-- 英→中（`en-zh`）字段：音标 `simple.word[0].ukphone / usphone`（缺了退回 `ec.word[0]`）；中文释义 `ec.word[0].trs[].tr[].l.i`（字符串自带词性前缀，拆成 `pos` + `text`）；词形 `ec.word[0].wfs[].wf`（`{name, value}`）；英英释义优先 `collins_primary.gramcat[].senses[].definition`（例句 `senses[].examples[].example`），没有再退回 `ee.word.trs[].tr[].l.i`（`ee.source.name` 为 Wikipedia 时是百科句子，不适合当释义）；双语例句 `blng_sents_part['sentence-pair'][].sentence / sentence-translation`；词组 `phrs.phrs[].phr.headword.l.i` + `phr.trs[].tr.l.i`。
-- 未收录判定：HTTP 仍 200，响应只有 `input / meta / le / lang`（`meta.isHasSimpleDict === "0"`）；**判据是中文释义或英英释义非空**，不能只看状态码。
-- 词条体积大（hello 约 48 KB），只取六类并按上限截断（释义 8 条、例句 3 条、词组 6 条）。
-- 中→英（`zh-en`）字段：英文对应词 `ce.word[].trs[].tr[].l`，单词藏在 `l.i` 节点数组（`{"#text":"hello"}` + 空格字符串，按序拼），词性在 `l.pos`，`l.#tran` 是这条英文词的中文解释、不用；拼音 `ce.word[].phone` → `simple.word[].phone` → `ce_new.word[].phone`（`苹果` 只有 `ce_new` 有拼音）；发音走 `dictvoice?audio=<中文词>&type=1`；例句同双语结构（`sentence` 中文原句、`sentence-translation` 英文译文）。没有 `ec` 的中文查询（如 `阿巴阿巴`）返回 `null` 回退翻译。
-- 性质：非官方公开接口，可能限流或改结构；解析失败按「查词失败」回退翻译。
+`GET https://dict.youdao.com/jsonapi?q=<词>`，免 Key；非官方接口，可能限流或改结构，解析失败按「查词失败」回退翻译。
 
-### 10.3 免费英英词典（`src/core/providers/dict/freedict.ts`）
+- **英→中**：音标 `simple.word[0].ukphone / usphone`，缺失回退 `ec.word[0]`；英 / 美发音 `dictvoice?audio=<词>&type=1 / 2`。中文释义 `ec.word[0].trs[].tr[].l.i`（字符串自带词性前缀，拆为 `pos` + `text`）；词形 `ec.word[0].wfs[].wf`（`{name, value}`）。
+- 英英释义优先 `collins_primary.gramcat[].senses[].definition`，例句取 `senses[].examples[].example`；没有再退 `ee.word.trs[].tr[].l.i`（`ee.source.name` 为 Wikipedia 时是百科句子，不适合当释义）。双语例句 `blng_sents_part['sentence-pair'][].sentence / sentence-translation`；词组 `phrs.phrs[].phr.headword.l.i` + `phr.trs[].tr.l.i`。
+- 未收录仍 HTTP 200，响应只有 `input / meta / le / lang`（`meta.isHasSimpleDict === "0"`）；**判据是中文释义或英英释义非空**，不能只看状态码。响应大（hello 约 48 KB），只取六类并截断：中文 / 英英释义各 ≤8、例句 ≤3、词组 ≤6。
+- **中→英**：英文对应词在 `ce.word[].trs[].tr[].l`（不是 `ec`）；单词在 `l.i` 节点数组（`{"#text":"hello"}` 与空格字符串按序拼接），词性 `l.pos`；`l.#tran` 是这条英文词的中文解释，不用。拼音优先 `ce.word[].phone` → `simple.word[].phone` → `ce_new.word[].phone`（`苹果` 仅 `ce_new` 有拼音）；发音 `dictvoice?audio=<中文词>&type=1`。例句同双语结构（`sentence` 中文、`sentence-translation` 英文）。
+- 只有含 `ce` 的查询才可能返回条目；无 `ce` 或取不到对应词释义（如 `阿巴阿巴`）返回 `null`，回退翻译。
 
-- 端点：`GET https://api.dictionaryapi.dev/api/v2/entries/en/<词>`，免 Key。
-- 返回数组，每个元素含 `word / phonetic / phonetics[] / meanings[].definitions[]`；取 `phonetics[].text + audio`、`meanings[].partOfSpeech` 与 `definitions[].definition / example`。
-- **404 = 未收录**：必须在 `ensureOk()` 之前判断，否则会被映射成 `config` 错误。
-- 能力表：只有音标、英英释义、例句；没有中文释义、词形变化与词组，设置页会把对应开关置灰。`supportsChinese: false`，中文词不会走这家（界面侧 `dictionaryQueryFor()` 直接跳过，背景脚本侧 `lookupWord()` 兜底抛 `config`）。
+### 6.3 Free Dictionary API（`src/core/providers/dict/freedict.ts`）
 
-### 10.4 新增词典服务三步
+- `GET https://api.dictionaryapi.dev/api/v2/entries/en/<词>`，免 Key。返回数组，含 `word / phonetic / phonetics[] / meanings[].definitions[]`；取 `phonetic`、`phonetics[].text / audio`、`meanings[].partOfSpeech`、`definitions[].definition / example`，去重并限量（音标 ≤3、释义 ≤10、例句 ≤3）。
+- **404 = 未收录**：必须在 `ensureOk()` 之前单独返回 `null`，否则映射为 `config`；有数组但无有效释义同样返回 `null`。
+- 只有音标、英英释义、例句，无中文释义、词形、词组；设置页按 `capabilities` 置灰。仅英→中，中文词不走这家。
 
-1. 在 `src/core/providers/dict/` 新建文件，导出解析函数与 `createXxxDictionary()`（实现 `supportsChinese`）。
-2. 在 `src/storage/settings.ts` 的 `DictionaryServiceId` 里加 id（并补 `normalizeSettings()` 的合法值判定），在 `src/core/providers/dict/services.ts` 加服务定义（名称、标签、说明、测试词、能力表、`supportsChinese`），在 `registry.ts` 的工厂里接到新实现。
-3. 设置页「词典」分类与 `src/core/dictionary/lookup.ts` 会自动带出它；记得把新域名加进 `public/manifest.json` 的 `host_permissions`，并补 `tests/dictionary.test.ts` 的解析用例。
+### 6.4 新增词典服务
+
+`src/core/providers/dict/` 新建实现并导出解析函数与工厂 → `src/storage/settings.ts` 的 `DictionaryServiceId` 与 `normalizeSettings()` 加合法 id → `src/core/providers/dict/services.ts` 补名称、标签、说明、测试词、`capabilities`、`supportsChinese` → `src/core/providers/dict/registry.ts` 接工厂 → 新域名加入 `public/manifest.json` 的 `host_permissions` → `tests/dictionary.test.ts` 补解析用例。设置页与 `src/core/dictionary/lookup.ts` 自动带出。
