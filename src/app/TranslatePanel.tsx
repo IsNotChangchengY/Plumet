@@ -6,7 +6,7 @@ import { resolveTargetLang } from '../core/lang'
 import { listEngines } from '../core/providers/registry'
 import { splitSegments } from '../core/text'
 import type { Settings } from '../storage/settings'
-import { saveCard } from '../storage/learning'
+import { requestLearning } from '../storage/learning'
 import { useJob } from './useJob'
 import type { EngineRun } from './useJob'
 import { openOptions } from '../ui/nav'
@@ -20,6 +20,8 @@ export type ExternalResult = {
   source: string
   result: string
   engineLabel: string
+  sourceLang: string
+  targetLang: string
 } | null
 
 type Props = {
@@ -41,7 +43,9 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
   const [runSeq, setRunSeq] = useState(0)
   const [chips, setChips] = useState<string[]>(() => settings.polishChips)
   const [direction, setDirection] = useState(() => settings.polishDirection)
-  const [saved, setSaved] = useState(false)
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'existing' | 'failed'>('idle')
+  const saveVersion = useRef(0)
+  const [languages, setLanguages] = useState({ sourceLang: settings.sourceLang, targetLang: settings.targetLang })
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const copyTimer = useRef(0)
   const engines = useMemo(() => listEngines(settings), [settings])
@@ -57,7 +61,8 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
     setText(external.source)
     setSubmitted(external.source)
     setManual(external)
-    setSaved(false)
+    saveVersion.current += 1
+    setSaveState('idle')
     setCopiedKey(null)
     job.reset()
   }, [external])
@@ -83,7 +88,10 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
     if (segments.length === 0) return
     setManual(null)
     setSubmitted(text)
-    setSaved(false)
+    saveVersion.current += 1
+    setSaveState('idle')
+    const pair = { sourceLang: settings.sourceLang, targetLang: resolveTargetLang(settings.targetLang, text) }
+    setLanguages(pair)
     setCopiedKey(null)
     setRunSeq((value) => value + 1)
     const query = dictionaryQueryFor(settings.dictionary, text)
@@ -91,8 +99,7 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
       job.run({
         kind: 'dict',
         word: query.word,
-        sourceLang: settings.sourceLang,
-        targetLang: resolveTargetLang(settings.targetLang, text),
+        ...pair,
         engines: engineRuns(),
       })
       return
@@ -100,8 +107,7 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
     job.run({
       kind: 'translate',
       segments,
-      sourceLang: settings.sourceLang,
-      targetLang: resolveTargetLang(settings.targetLang, text),
+      ...pair,
       engines: engineRuns(),
     })
   }
@@ -141,7 +147,8 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
     setText('')
     setManual(null)
     setSubmitted('')
-    setSaved(false)
+    saveVersion.current += 1
+    setSaveState('idle')
     setCopiedKey(null)
     job.reset()
     inputRef.current?.focus()
@@ -178,14 +185,23 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
 
   const saveTranslation = async () => {
     if (!saveSource.trim() || !translateText) return
-    await saveCard({
-      text: saveSource,
-      translation: translateText,
-      dictionary: dictEntry ?? undefined,
-      sourceLang: settings.sourceLang,
-      targetLang: resolveTargetLang(settings.targetLang, saveSource),
-    })
-    setSaved(true)
+    const version = ++saveVersion.current
+    setSaveState('saving')
+    try {
+      const result = await requestLearning({
+        action: 'save',
+        input: {
+          text: saveSource,
+          translation: translateText,
+          dictionary: dictEntry ?? undefined,
+          sourceLang: manual?.sourceLang ?? languages.sourceLang,
+          targetLang: manual?.targetLang ?? languages.targetLang,
+        },
+      })
+      if (version === saveVersion.current) setSaveState(result.created ? 'saved' : 'existing')
+    } catch {
+      if (version === saveVersion.current) setSaveState('failed')
+    }
   }
 
   const progressLabel =
@@ -466,14 +482,14 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
                   type="button"
                   className="btn ghost small"
                   onClick={() => void saveTranslation()}
-                  disabled={saved}
+                  disabled={saveState !== 'idle' && saveState !== 'failed'}
                   title={
                     state.status === 'done' && state.kind === 'translate' && state.parts.length > 1
                       ? '收藏第一个成功的译文，之后在生词本页面复习'
                       : '收进生词本，之后在生词本页面复习'
                   }
                 >
-                  {saved ? '已收藏' : '收藏'}
+                  {{ idle: '收藏', saving: '收藏中…', saved: '已收藏', existing: '已收藏，保留原译文', failed: '收藏失败，重试' }[saveState]}
                 </button>
               ) : null}
               {translateText ? (

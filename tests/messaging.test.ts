@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isJobRequest, isUpdateCheckRequest, isUpdateCheckResponse } from '../src/core/messaging'
+import { isLearningReply, isLearningRequest, isJobRequest, isUpdateCheckRequest, isUpdateCheckResponse } from '../src/core/messaging'
 
 describe('isJobRequest', () => {
   it('接受字段完整的翻译请求', () => {
@@ -74,5 +74,30 @@ describe('版本检查消息', () => {
     expect(isUpdateCheckResponse({ latestVersion: null })).toBe(false)
     expect(isUpdateCheckResponse({ latestVersion: 1, releaseUrl: 'https://github.com' })).toBe(false)
     expect(isUpdateCheckResponse(undefined)).toBe(false)
+  })
+})
+
+describe('生词本写入协议', () => {
+  it('只接收合法动作与带到期时间的评分', () => {
+    const message = (command: unknown) => ({ type: 'yuyi:learning', command })
+    const grade = { action: 'grade', grade: 'again', id: 'c', dueAt: 100 }
+    expect(isLearningRequest(message(grade))).toBe(true)
+    expect(isLearningRequest(message({ ...grade, grade: 'unknown' }))).toBe(false)
+    expect(isLearningRequest(message({ ...grade, dueAt: undefined }))).toBe(false)
+    expect(isLearningRequest(message({ action: 'save', input: { text: 'fly', translation: '飞' } }))).toBe(true)
+    expect(isLearningRequest(message({ action: 'save', input: { text: 'fly' } }))).toBe(false)
+    expect(isLearningRequest(message({ action: 'remove', id: '' }))).toBe(false)
+    expect(isLearningRequest(message({ action: 'reset' }))).toBe(false)
+    expect(isLearningRequest({ type: 'other', command: { action: 'clear' } })).toBe(false)
+  })
+
+  it('错误回包和成功回包都校验必需字段', () => {
+    expect(isLearningReply({ action: 'save', created: false })).toBe(true)
+    expect(isLearningReply({ action: 'grade', graded: false })).toBe(true)
+    expect(isLearningReply({ action: 'grade' })).toBe(false)
+    expect(isLearningReply({ action: 'error', message: '保存失败' })).toBe(true)
+    expect(isLearningReply({ action: 'error' })).toBe(false)
+    expect(isLearningReply({ action: 'import', added: 1, skipped: 0 })).toBe(true)
+    expect(isLearningReply({ action: 'import', added: 1 })).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 import { AppError, isAbortError, toAppError } from '../core/errors'
 import { ext } from '../core/webext'
-import { entryText } from '../core/dictionary/format'
+import { entryLanguages, entryText } from '../core/dictionary/format'
 import { lookupWord } from '../core/dictionary/lookup'
 import { isDictionaryWord } from '../core/dictionary/word'
 import { translateText } from '../core/engine'
@@ -240,8 +240,7 @@ async function runDict(request: DictJobRequest, job: Job): Promise<void> {
               sourceText: lookup.entry.word || request.word,
               resultText: entryText(lookup.entry),
               engineLabel: lookup.engineLabel,
-              sourceLang: request.sourceLang,
-              targetLang: resolveTargetLang(request.targetLang, request.word),
+              ...entryLanguages(lookup.entry),
             })
           }
           return

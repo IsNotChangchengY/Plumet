@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clearLocal } from '../src/storage/local'
+import { clearLocal, writeLocal } from '../src/storage/local'
 import type { DictionaryEntry } from '../src/core/dictionary/types'
 import type { LearningBook, LearningCard } from '../src/storage/learning'
 import {
   DEFAULT_EASE,
+  LEARNING_KEY,
   MAX_EASE,
   MIN_EASE,
   bookStats,
+  clearCards,
   dayKey,
   dueCards,
   exportBook,
@@ -14,6 +16,8 @@ import {
   importCards,
   loadBook,
   normalizeBook,
+  removeCard,
+  requestLearning,
   saveCard,
   schedule,
 } from '../src/storage/learning'
@@ -110,6 +114,62 @@ describe('SM-2 简化排程', () => {
 })
 
 describe('卡片存储', () => {
+  it('并发收藏和评分全部落盘，重复收藏只创建一次', async () => {
+    const first = { text: 'spring', translation: '春天' }
+    const second = { text: 'fly', translation: '飞' }
+    const results = await Promise.all([saveCard(first, NOW), saveCard(second, NOW), saveCard(first, NOW)])
+    expect(results.map((result) => result.created)).toEqual([true, true, false])
+    await Promise.all([gradeCard(results[0].card.id, 'good', NOW), saveCard({ text: 'fall', translation: '秋天' }, NOW)])
+    const book = await loadBook()
+    expect(book.cards.map((card) => card.text)).toEqual(['fall', 'fly', 'spring'])
+    expect(book.cards[2].reps).toBe(1)
+    expect(bookStats(book, NOW).reviews).toBe(1)
+  })
+
+  it('写入失败不阻塞后续导入、删除、清空和收藏', async () => {
+    await expect(saveCard({ text: '', translation: '' })).rejects.toThrow()
+    await Promise.all([
+      importCards([{ id: 'a', text: 'first', translation: '第一' }]),
+      removeCard('a'),
+      saveCard({ text: 'second', translation: '第二' }),
+      clearCards(),
+      saveCard({ text: 'last', translation: '最后' }),
+    ])
+    expect((await loadBook()).cards.map((card) => card.text)).toEqual(['last'])
+  })
+
+  it('同一到期记录只能评分一次，已经删除或已进入下轮的卡不重复计分', async () => {
+    const { card } = await saveCard({ text: 'fly', translation: '飞' }, NOW)
+    const command = { action: 'grade', id: card.id, grade: 'again', dueAt: NOW } as const
+    const results = await Promise.all([requestLearning(command), requestLearning(command)])
+    expect(results.map((result) => result.graded)).toEqual([true, false])
+    expect(await gradeCard(card.id, 'easy', Date.now() + DAY, NOW)).toBeNull()
+    await removeCard(card.id)
+    expect((await requestLearning(command)).graded).toBe(false)
+    expect(bookStats(await loadBook()).reviews).toBe(1)
+  })
+
+  it('词典卡按去除边缘标点后的词与实际释义语言去重，保留大小写与原文', async () => {
+    const input = { text: '“bank.”', translation: '银行', targetLang: 'ja', dictionary: baseDictionary({ word: 'bank' }) }
+    const { card } = await saveCard(input, NOW)
+    expect(card).toMatchObject({ text: input.text, sourceLang: 'en', targetLang: 'zh-CN' })
+    expect((await saveCard({ ...input, text: 'bank' })).created).toBe(false)
+    expect((await saveCard({ ...input, text: 'Bank' })).created).toBe(true)
+    expect((await saveCard({ text: 'bank', translation: '銀行', targetLang: 'ja' })).created).toBe(true)
+    const english = await saveCard({ ...input, dictionary: baseDictionary({ translations: [] }) })
+    expect(english.card.targetLang).toBe('en')
+    const chinese = await saveCard({ ...input, text: '银行', dictionary: baseDictionary({ direction: 'zh-en' }) })
+    expect(chinese.card).toMatchObject({ sourceLang: 'zh-CN', targetLang: 'en' })
+  })
+
+  it('普通英文单词和导入词条共用去重规则，整句保留原标点', async () => {
+    await saveCard({ text: 'bank.', translation: '银行' })
+    expect((await saveCard({ text: 'bank', translation: '岸' })).created).toBe(false)
+    expect(await importCards([{ text: '“bank”', translation: '岸' }])).toEqual({ added: 0, skipped: 1 })
+    await saveCard({ text: 'I can.', translation: '我可以。' })
+    expect((await saveCard({ text: 'I can?', translation: '我可以吗？' })).created).toBe(true)
+  })
+
   it('新建卡片记为到期，同词同语言重复收藏被阻止且不改动已有卡', async () => {
     const first = await saveCard(
       { text: 'serendipity', translation: '意外的幸运', targetLang: 'zh-CN' },
@@ -214,9 +274,11 @@ describe('卡片存储', () => {
 
   it('评分写入复习次数与正确率', async () => {
     const card = (await saveCard({ text: 'hello', translation: '你好', targetLang: 'zh-CN' }, NOW)).card
-    await gradeCard(card.id, 'good', NOW)
     await gradeCard(card.id, 'again', NOW)
+    expect(await gradeCard(card.id, 'good', NOW)).toBeNull()
+    await gradeCard(card.id, 'good', NOW + 600000)
     const book = await loadBook()
+    expect(book.cards[0]).toMatchObject({ reviewCount: 2, reps: 1, lapses: 1 })
     const stats = bookStats(book, NOW)
     expect(stats.reviews).toBe(2)
     expect(stats.reviewedToday).toBe(2)
@@ -265,6 +327,41 @@ describe('统计', () => {
 })
 
 describe('导入导出', () => {
+  it('导入修复本地和文件内部的重号，保留顺序，评分与删除只影响目标卡片', async () => {
+    await saveCard({ text: 'bank', translation: '银行' }, NOW)
+    const id = (await loadBook()).cards[0].id
+    await importCards([{ id, text: 'market', translation: '市场' }, { id, text: 'fly', translation: '飞' }])
+    const { cards } = await loadBook()
+    expect(new Set(cards.map((card) => card.id)).size).toBe(3)
+    expect(cards.map((card) => card.text)).toEqual(['market', 'fly', 'bank'])
+    await gradeCard(cards[0].id, 'good')
+    await removeCard(cards[1].id)
+    expect((await loadBook()).cards.map((card) => [card.text, card.reps])).toEqual([['market', 1], ['bank', 0]])
+  })
+
+  it('旧库缺少编号或重号时，多次读取仍能按显示的编号操作', async () => {
+    await writeLocal(LEARNING_KEY, { cards: [baseCard(), baseCard({ text: 'fly' }), { text: 'spring' }] })
+    const { cards } = await loadBook()
+    expect(new Set(cards.map((card) => card.id)).size).toBe(3)
+    expect(await gradeCard(cards[2].id, 'good', NOW, cards[2].dueAt)).toMatchObject({ reps: 1 })
+    await removeCard(cards[1].id)
+    await removeCard(cards[2].id)
+    expect((await loadBook()).cards.map((item) => item.text)).toEqual(['serendipity'])
+  })
+
+  it('旧卡有过遗忘记录时不猜累计次数，排程和遗忘次数仍保留', async () => {
+    await writeLocal(LEARNING_KEY, { cards: [baseCard({ reps: 2, lapses: 1, interval: 3 })] })
+    const next = await gradeCard('c1', 'good', NOW)
+    expect(next?.reviewCount).toBeUndefined()
+    expect(next).toMatchObject({ reps: 3, lapses: 1, interval: 8 })
+  })
+
+  it('导入跳过无答案卡，使用词典快照补齐缺失的译文', async () => {
+    const result = await importCards([{ text: 'empty' }, { text: 'lucky', dictionary: baseDictionary() }])
+    expect(result).toEqual({ added: 1, skipped: 1 })
+    expect((await loadBook()).cards[0].translation).toContain('意外的幸运')
+  })
+
   it('导出后再导入保持卡片内容，重复项被跳过', async () => {
     await saveCard({ text: 'alpha', translation: '阿尔法', targetLang: 'zh-CN' }, NOW)
     const payload = exportBook(await loadBook(), NOW)

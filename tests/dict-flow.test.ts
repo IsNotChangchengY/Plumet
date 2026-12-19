@@ -63,7 +63,7 @@ describe('查词任务', () => {
       requestId: 'dict-1',
       word: 'hello',
       sourceLang: 'en',
-      targetLang: 'zh-CN',
+      targetLang: 'ja',
       engineIds: ['mt:google-free', 'mt:mymemory'],
     })
     const event = await waitForEvent(events)
@@ -74,6 +74,7 @@ describe('查词任务', () => {
 
     const history = await readLocal<HistoryEntry[]>('history.v1', [])
     expect(history[0]?.sourceText).toBe('hello')
+    expect(history[0]?.targetLang).toBe('zh-CN')
     expect(history[0]?.resultText).toContain('喂，你好')
   })
 

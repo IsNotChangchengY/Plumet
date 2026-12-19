@@ -35,7 +35,13 @@ export default function App() {
   }, [])
 
   const pickHistory = useCallback((entry: HistoryEntry) => {
-    setExternal({ source: entry.sourceText, result: entry.resultText, engineLabel: entry.engineLabel })
+    setExternal({
+      source: entry.sourceText,
+      result: entry.resultText,
+      engineLabel: entry.engineLabel,
+      sourceLang: entry.sourceLang,
+      targetLang: entry.targetLang,
+    })
     setTab('translate')
   }, [])
 

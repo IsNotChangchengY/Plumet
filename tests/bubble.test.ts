@@ -9,7 +9,7 @@ let copied = ''
 let spoken: { text: string; lang?: string } | null = null
 let played = ''
 let savedText = ''
-let saveResult = true
+let saveResult: boolean | 'existing' = true
 
 const handlers = {
   onCopy: (text: string) => {
@@ -248,6 +248,12 @@ describe('selection bubble', () => {
     await flush()
     expect(save.disabled).toBe(false)
     expect(save.title).toBe('收藏')
+    expect(partOf(view, '.save-notice').textContent).toContain('收藏失败')
+    saveResult = 'existing'
+    save.click()
+    await flush()
+    expect(partOf(view, '.save-notice').textContent).toContain('保留了原译文')
+    expect(save.disabled).toBe(true)
   })
 
   it('错误态只留重试，不显示原文', () => {

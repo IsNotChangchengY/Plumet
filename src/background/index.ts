@@ -1,7 +1,8 @@
-import { YUYI_PORT } from '../core/messaging'
+import { isLearningRequest, YUYI_PORT, type LearningReply } from '../core/messaging'
 import { isDefaultShortcut } from '../core/shortcuts'
 import { clearMenus, ext, menusApi } from '../core/webext'
 import { loadSettings } from '../storage/settings'
+import { executeLearning } from '../storage/learning'
 import { handleJobMessage, removePort } from './jobs'
 import { setupPageRouter } from './page'
 import { setupUpdateRouter } from './update'
@@ -60,6 +61,19 @@ if (api) {
 
   setupPageRouter()
   setupUpdateRouter()
+
+  api.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+    if (!isLearningRequest(message) || sender.id !== api.runtime.id) return false
+    if (message.command.action !== 'save' && !sender.url?.startsWith(api.runtime.getURL('learning/'))) return false
+    void executeLearning(message.command)
+      .catch((error): LearningReply => ({
+        action: 'error',
+        message: error instanceof Error ? error.message : '生词本写入失败',
+      }))
+      .then(sendResponse)
+      .catch(() => undefined)
+    return true
+  })
 
   api.commands.onCommand.addListener((command, tab) => {
     const tabId = tab?.id

@@ -2,6 +2,7 @@ import type { ErrorCode } from './errors'
 import type { DictionaryEntry } from './dictionary/types'
 import type { IssueCategory, IssueSeverity } from './check'
 import type { AiProviderConfig, MtServiceConfig, MtServiceId, PageMode } from '../storage/settings'
+import type { CardGrade, ImportResult, NewCardInput } from '../storage/learning'
 
 export const YUYI_PORT = 'yuyi'
 
@@ -191,6 +192,61 @@ export function isJobRequest(value: unknown): value is JobRequest {
     return value.target === 'mt' && typeof value.serviceId === 'string'
   }
   return kind === 'cancel'
+}
+
+export type LearningCommand =
+  | { action: 'save'; input: NewCardInput }
+  | { action: 'grade'; id: string; dueAt: number; grade: CardGrade }
+  | { action: 'remove'; id: string }
+  | { action: 'clear' }
+  | { action: 'import'; data: unknown }
+
+export type LearningRequest = { type: 'yuyi:learning'; command: LearningCommand }
+
+export type LearningResult =
+  | { action: 'save'; created: boolean }
+  | { action: 'grade'; graded: boolean }
+  | { action: 'remove' }
+  | { action: 'clear' }
+  | ({ action: 'import' } & ImportResult)
+
+export type LearningReply = LearningResult | { action: 'error'; message: string }
+
+export function isLearningRequest(value: unknown): value is LearningRequest {
+  if (!isRecord(value) || value.type !== 'yuyi:learning' || !isRecord(value.command)) return false
+  const command = value.command
+  switch (command.action) {
+    case 'save': {
+      const input = command.input
+      return isRecord(input) && isNonEmptyString(input.text) && typeof input.translation === 'string' &&
+        ['sourceUrl', 'sourceTitle', 'sourceLang', 'targetLang'].every((key) =>
+          input[key] === undefined || typeof input[key] === 'string')
+    }
+    case 'grade':
+      return isNonEmptyString(command.id) && Number.isFinite(command.dueAt) &&
+        (command.grade === 'again' || command.grade === 'hard' || command.grade === 'good' || command.grade === 'easy')
+    case 'remove':
+      return isNonEmptyString(command.id)
+    case 'clear':
+      return true
+    case 'import':
+      return 'data' in command
+    default:
+      return false
+  }
+}
+
+export function isLearningReply(value: unknown): value is LearningReply {
+  if (!isRecord(value)) return false
+  switch (value.action) {
+    case 'save': return typeof value.created === 'boolean'
+    case 'grade': return typeof value.graded === 'boolean'
+    case 'import': return Number.isSafeInteger(value.added) && Number.isSafeInteger(value.skipped)
+    case 'remove':
+    case 'clear': return true
+    case 'error': return typeof value.message === 'string'
+    default: return false
+  }
 }
 
 export type UpdateCheckRequest = {

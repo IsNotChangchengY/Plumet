@@ -4,7 +4,7 @@ import { GRADES } from '../storage/learning'
 
 type Props = {
   cards: LearningCard[]
-  onGrade: (card: LearningCard, grade: CardGrade) => Promise<void>
+  onGrade: (card: LearningCard, grade: CardGrade) => Promise<boolean>
   onExit: () => void
 }
 
@@ -12,6 +12,7 @@ export function ReviewSession({ cards, onGrade, onExit }: Props) {
   const [index, setIndex] = useState(0)
   const [revealed, setRevealed] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const [tally, setTally] = useState({ kept: 0, missed: 0 })
 
   const card = index < cards.length ? cards[index] : null
@@ -19,24 +20,26 @@ export function ReviewSession({ cards, onGrade, onExit }: Props) {
   const handleGrade = async (grade: CardGrade) => {
     if (!card || busy) return
     setBusy(true)
-    let saved = true
+    setError('')
     try {
-      await onGrade(card, grade)
+      if (await onGrade(card, grade)) {
+        setTally((previous) =>
+          grade === 'again'
+            ? { ...previous, missed: previous.missed + 1 }
+            : { ...previous, kept: previous.kept + 1 },
+        )
+      }
+      setRevealed(false)
+      setIndex((value) => value + 1)
     } catch {
-      saved = false
+      setError('评分未确认，请重新点击评分按钮重试')
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
-    if (!saved) return
-    setTally((previous) =>
-      grade === 'again'
-        ? { ...previous, missed: previous.missed + 1 }
-        : { ...previous, kept: previous.kept + 1 },
-    )
-    setRevealed(false)
-    setIndex((value) => value + 1)
   }
 
   if (!card) {
+    const skipped = cards.length - tally.kept - tally.missed
     return (
       <div className="review-done">
         <span className="review-done-icon" aria-hidden="true">
@@ -47,7 +50,9 @@ export function ReviewSession({ cards, onGrade, onExit }: Props) {
         <div className="stack" style={{ gap: 4, alignItems: 'center' }}>
           <strong>这一轮复习完成</strong>
           <span className="hint">
-            共 {cards.length} 张：记得 {tally.kept} 张，忘记 {tally.missed} 张。忘记的卡片 10 分钟后会再出现。
+            已复习 {tally.kept + tally.missed} 张，记得 {tally.kept} 张，忘记 {tally.missed} 张。
+            {skipped > 0 ? `跳过 ${skipped} 张。` : ''}
+            {tally.missed > 0 ? '忘记的卡片会在评分 10 分钟后到期。' : ''}
           </span>
         </div>
         <button type="button" className="btn primary" onClick={onExit}>
@@ -64,7 +69,7 @@ export function ReviewSession({ cards, onGrade, onExit }: Props) {
           第 {index + 1}/{cards.length} 张
         </span>
         <span className="spacer" />
-        <button type="button" className="btn ghost small" onClick={onExit}>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={onExit}>
           结束复习
         </button>
       </div>
@@ -81,6 +86,7 @@ export function ReviewSession({ cards, onGrade, onExit }: Props) {
         <div className="review-answer">{card.translation || '（这张卡片没有译文）'}</div>
       ) : null}
 
+      {error ? <div className="banner error" role="alert">{error}</div> : null}
       {revealed ? (
         <div className="review-grades">
           {GRADES.map((grade) => (

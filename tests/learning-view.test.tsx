@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CardList } from '../src/learning/CardList'
 import { ReviewSession } from '../src/learning/ReviewSession'
-import type { LearningCard } from '../src/storage/learning'
+import { LEARNING_KEY, loadBook, saveCard, type LearningCard } from '../src/storage/learning'
+import { clearLocal, writeLocal } from '../src/storage/local'
+import App from '../src/learning/App'
 
 const globalWithAct = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 globalWithAct.IS_REACT_ACT_ENVIRONMENT = true
@@ -72,6 +74,9 @@ afterEach(() => {
   root = null
   container?.remove()
   container = null
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  void clearLocal()
 })
 
 describe('CardList 渲染', () => {
@@ -127,7 +132,7 @@ describe('CardList 渲染', () => {
 describe('ReviewSession 渲染', () => {
   it('未揭示时只给原文，不出现评分档位', () => {
     const html = renderToStaticMarkup(
-      <ReviewSession cards={[card]} onGrade={async () => undefined} onExit={() => undefined} />,
+      <ReviewSession cards={[card]} onGrade={async () => true} onExit={() => undefined} />,
     )
     expect(html).toContain('serendipity')
     expect(html).toContain('第 1/1 张')
@@ -138,9 +143,98 @@ describe('ReviewSession 渲染', () => {
 
   it('没有卡片时直接是完成态', () => {
     const html = renderToStaticMarkup(
-      <ReviewSession cards={[]} onGrade={async () => undefined} onExit={() => undefined} />,
+      <ReviewSession cards={[]} onGrade={async () => true} onExit={() => undefined} />,
     )
     expect(html).toContain('这一轮复习完成')
     expect(html).toContain('返回列表')
+  })
+})
+
+async function renderApp() {
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  await act(async () => root?.render(<App />))
+}
+
+async function clickButton(selector: string) {
+  const button = container?.querySelector<HTMLButtonElement>(selector)
+  if (!button) throw new Error(selector)
+  await act(async () => button.click())
+}
+
+describe('生词本跨页与到期状态', () => {
+  it('忘记后显示分钟，到期时列表、统计和按钮同时更新，累计复习次数不归零', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 0, 17, 23, 55))
+    await saveCard({ text: 'spring', translation: '春天' })
+    await renderApp()
+    await clickButton('.learn-toolbar .primary')
+    await clickButton('.review-stage .primary')
+    await clickButton('.review-grade')
+    await clickButton('.review-done .primary')
+    expandFirst()
+    const start = container?.querySelector<HTMLButtonElement>('.learn-toolbar .primary')
+    expect(start?.disabled).toBe(true)
+    expect(container?.textContent).toContain('10 分钟后')
+    expect(container?.textContent).toContain('已复习 1 次')
+    for (let minute = 0; minute < 5; minute++) {
+      await act(async () => { vi.advanceTimersByTime(60000) })
+    }
+    expect(container?.querySelector('.learn-stat-value')?.textContent).toBe('0')
+    expect(container?.textContent).toContain('5 分钟后')
+    for (let minute = 0; minute < 5; minute++) {
+      await act(async () => { vi.advanceTimersByTime(60000) })
+    }
+    expect(start?.disabled).toBe(false)
+    expect(container?.querySelector('.learn-card .tag')?.textContent).toBe('待复习')
+    expect(container?.querySelectorAll('.learn-stat-value')[1]?.textContent).toBe('1')
+  })
+
+  it('监听本地变更，复习过程中新增卡片不改变本轮队列', async () => {
+    const addListener = vi.fn()
+    const removeListener = vi.fn()
+    vi.stubGlobal('browser', {
+      runtime: { id: 'test' },
+      storage: { onChanged: { addListener, removeListener } },
+    })
+    await renderApp()
+    const notify = async () => {
+      const latest = await loadBook()
+      await act(async () => addListener.mock.calls[0][0]({ [LEARNING_KEY]: { newValue: latest } }, 'local'))
+    }
+    await saveCard({ text: 'first', translation: '第一' })
+    await notify()
+    expect(container?.textContent).toContain('first')
+    await clickButton('.learn-toolbar .primary')
+    await saveCard({ text: 'second', translation: '第二' })
+    await notify()
+    expect(container?.textContent).toContain('第 1/1 张')
+    expect(container?.textContent).not.toContain('second')
+    await clickButton('.review-stage .btn.ghost')
+    expect(container?.textContent).toContain('second')
+    act(() => root?.unmount())
+    root = null
+    expect(removeListener).toHaveBeenCalledWith(addListener.mock.calls[0][0])
+  })
+
+  it('保存失败时保持答案并允许重试，已删除的卡片跳过且不计入成绩', async () => {
+    const sendMessage = vi.fn().mockRejectedValueOnce(new Error('write failed')).mockResolvedValueOnce({
+      action: 'grade', graded: false,
+    })
+    vi.stubGlobal('browser', { runtime: { id: 'test', sendMessage }, storage: {} })
+    await writeLocal(LEARNING_KEY, { cards: [card] })
+    await renderApp()
+    await clickButton('.learn-toolbar .primary')
+    await clickButton('.review-stage .primary')
+    await clickButton('.review-grade.primary')
+    expect(container?.querySelector('[role=alert]')?.textContent).toContain('重试')
+    expect(container?.textContent).toContain('意外的幸运')
+    await clickButton('.review-grade.primary')
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: 'yuyi:learning', command: { action: 'grade', id: card.id, dueAt: card.dueAt, grade: 'good' },
+    })
+    expect(container?.textContent).toContain('跳过 1 张')
+    expect(container?.textContent).toContain('已复习 0 张')
   })
 })

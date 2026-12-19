@@ -1,5 +1,10 @@
 import type { DictionaryEntry } from '../core/dictionary/types'
-import { normalizeEntrySnapshot, snapshotEntry } from '../core/dictionary/snapshot'
+import { entryLanguages, entryText } from '../core/dictionary/format'
+import { normalizeEntrySnapshot } from '../core/dictionary/snapshot'
+import { parseDictionaryQuery } from '../core/dictionary/word'
+import type { LearningCommand, LearningRequest, LearningResult } from '../core/messaging'
+import { isLearningReply } from '../core/messaging'
+import { ext } from '../core/webext'
 import { newId, readLocal, writeLocal } from './local'
 
 export type CardGrade = 'again' | 'hard' | 'good' | 'easy'
@@ -19,6 +24,7 @@ export type LearningCard = {
   interval: number
   dueAt: number
   reps: number
+  reviewCount?: number
   lapses: number
   reviewedAt: number | null
 }
@@ -90,38 +96,61 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-function normalizeCard(raw: unknown): LearningCard | null {
+function timestamp(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(new Date(value).getTime()) ? value : fallback
+}
+
+function normalizeCard(raw: unknown, fallbackId?: string): LearningCard | null {
   if (!raw || typeof raw !== 'object') return null
   const card = raw as Partial<LearningCard>
   const body = text(card.text).trim()
   if (!body) return null
-  const createdAt = typeof card.createdAt === 'number' ? card.createdAt : Date.now()
-  return {
-    id: typeof card.id === 'string' && card.id ? card.id : newId(),
-    text: body,
-    translation: text(card.translation),
-    dictionary: normalizeEntrySnapshot(card.dictionary),
-    sourceUrl: text(card.sourceUrl),
-    sourceTitle: text(card.sourceTitle),
+  const createdAt = timestamp(card.createdAt, fallbackId ? 0 : Date.now())
+  const dictionary = normalizeEntrySnapshot(card.dictionary)
+  const languages = dictionary ? entryLanguages(dictionary) : {
     sourceLang: text(card.sourceLang) || 'auto',
     targetLang: text(card.targetLang) || 'zh-CN',
+  }
+  const reps = Math.floor(num(card.reps, 0, 0, 100000))
+  const lapses = Math.floor(num(card.lapses, 0, 0, 100000))
+  const reviewCount =
+    typeof card.reviewCount === 'number' && Number.isSafeInteger(card.reviewCount) && card.reviewCount >= reps + lapses
+      ? card.reviewCount
+      : lapses === 0 ? reps : undefined
+  return {
+    id: text(card.id).trim() || fallbackId || newId(),
+    text: body,
+    translation: text(card.translation).trim() || (dictionary ? entryText(dictionary) : ''),
+    dictionary,
+    sourceUrl: text(card.sourceUrl),
+    sourceTitle: text(card.sourceTitle),
+    ...languages,
     tags: Array.isArray(card.tags) ? card.tags.filter((tag): tag is string => typeof tag === 'string') : [],
     createdAt,
     ease: num(card.ease, DEFAULT_EASE, MIN_EASE, MAX_EASE),
     interval: num(card.interval, 0, 0, 3650),
-    dueAt: typeof card.dueAt === 'number' ? card.dueAt : createdAt,
-    reps: num(card.reps, 0, 0, 100000),
-    lapses: num(card.lapses, 0, 0, 100000),
-    reviewedAt: typeof card.reviewedAt === 'number' ? card.reviewedAt : null,
+    dueAt: timestamp(card.dueAt, createdAt),
+    reps,
+    lapses,
+    reviewCount,
+    reviewedAt: typeof card.reviewedAt === 'number' ? timestamp(card.reviewedAt, createdAt) : null,
   }
 }
 
 export function normalizeBook(raw: unknown): LearningBook {
   if (!raw || typeof raw !== 'object') return emptyBook()
   const stored = raw as Partial<LearningBook>
-  const cards = Array.isArray(stored.cards)
-    ? stored.cards.map(normalizeCard).filter((card): card is LearningCard => card !== null)
-    : []
+  const cards: LearningCard[] = []
+  const ids = new Set<string>()
+  if (Array.isArray(stored.cards)) {
+    for (const [index, item] of stored.cards.entries()) {
+      const card = normalizeCard(item, `legacy-${index}`)
+      if (!card) continue
+      while (ids.has(card.id)) card.id = `${card.id}-${index}`
+      ids.add(card.id)
+      cards.push(card)
+    }
+  }
   const days: Record<string, number> = {}
   if (stored.days && typeof stored.days === 'object') {
     for (const [key, value] of Object.entries(stored.days)) {
@@ -170,15 +199,21 @@ export function schedule(card: LearningCard, grade: CardGrade, now: number): Lea
   }
 
   const dueAt = grade === 'again' ? now + RELEARN_MS : now + interval * DAY_MS
-  return { ...card, ease, interval, reps, lapses, dueAt, reviewedAt: now }
+  const previous = card.reviewCount ?? (card.lapses === 0 ? card.reps : undefined)
+  const reviewCount = previous === undefined ? undefined : previous + 1
+  return { ...card, ease, interval, reps, lapses, reviewCount, dueAt, reviewedAt: now }
 }
 
 export async function loadBook(): Promise<LearningBook> {
   return normalizeBook(await readLocal<unknown>(LEARNING_KEY, emptyBook()))
 }
 
-export async function saveBook(book: LearningBook): Promise<void> {
-  await writeLocal(LEARNING_KEY, book)
+let writes = Promise.resolve()
+
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writes.then(operation)
+  writes = result.then(() => undefined, () => undefined)
+  return result
 }
 
 export async function listCards(): Promise<LearningCard[]> {
@@ -186,66 +221,70 @@ export async function listCards(): Promise<LearningCard[]> {
   return book.cards
 }
 
-function buildCard(input: NewCardInput, now: number): LearningCard {
-  return {
-    id: newId(),
-    text: input.text.trim(),
-    translation: input.translation.trim(),
-    dictionary: input.dictionary ? snapshotEntry(input.dictionary) : null,
-    sourceUrl: input.sourceUrl?.trim() ?? '',
-    sourceTitle: input.sourceTitle?.trim() ?? '',
-    sourceLang: input.sourceLang || 'auto',
-    targetLang: input.targetLang || 'zh-CN',
-    tags: (input.tags ?? []).filter(Boolean),
-    createdAt: now,
-    ease: DEFAULT_EASE,
-    interval: 0,
-    dueAt: now,
-    reps: 0,
-    lapses: 0,
-    reviewedAt: null,
-  }
+function cardKey(card: LearningCard): string {
+  const query = parseDictionaryQuery(card.text)
+  const body = query && (card.dictionary || query.direction === 'en-zh') ? query.word : card.text
+  return `${card.targetLang}\u0000${body}`
 }
 
-function cardKey(text: string, targetLang: string): string {
-  return `${targetLang}\u0000${text}`
+export function saveCard(input: NewCardInput, now = Date.now()): Promise<SaveCardResult> {
+  return enqueue(async () => {
+    const card = normalizeCard({
+      text: input.text,
+      translation: input.translation,
+      dictionary: input.dictionary,
+      sourceLang: input.sourceLang,
+      targetLang: input.targetLang,
+      tags: input.tags,
+      id: newId(),
+      createdAt: now,
+      dueAt: now,
+      sourceUrl: input.sourceUrl?.trim(),
+      sourceTitle: input.sourceTitle?.trim(),
+    })
+    if (!card) throw new Error('卡片原文为空')
+    if (!card.translation) throw new Error('卡片缺少译文或释义')
+    const book = await loadBook()
+    const key = cardKey(card)
+    const existing = book.cards.find((item) => cardKey(item) === key)
+    if (existing) return { card: existing, created: false }
+    book.cards.unshift(card)
+    await writeLocal(LEARNING_KEY, book)
+    return { card, created: true }
+  })
 }
 
-export async function saveCard(input: NewCardInput, now = Date.now()): Promise<SaveCardResult> {
-  const body = input.text.trim()
-  if (!body) throw new Error('卡片原文为空')
-  const targetLang = input.targetLang || 'zh-CN'
-  const book = await loadBook()
-  const key = cardKey(body, targetLang)
-  const existing = book.cards.find((card) => cardKey(card.text, card.targetLang) === key)
-  if (existing) return { card: existing, created: false }
-  const card = buildCard(input, now)
-  book.cards = [card, ...book.cards]
-  await saveBook(book)
-  return { card, created: true }
+export function removeCard(id: string): Promise<void> {
+  return enqueue(async () => {
+    const book = await loadBook()
+    book.cards = book.cards.filter((card) => card.id !== id)
+    await writeLocal(LEARNING_KEY, book)
+  })
 }
 
-export async function removeCard(id: string): Promise<void> {
-  const book = await loadBook()
-  book.cards = book.cards.filter((card) => card.id !== id)
-  await saveBook(book)
+export function clearCards(): Promise<void> {
+  return enqueue(() => writeLocal(LEARNING_KEY, emptyBook()))
 }
 
-export async function clearCards(): Promise<void> {
-  await saveBook(emptyBook())
-}
-
-export async function gradeCard(id: string, grade: CardGrade, now = Date.now()): Promise<LearningCard | null> {
-  const book = await loadBook()
-  const card = book.cards.find((item) => item.id === id)
-  if (!card) return null
-  const next = schedule(card, grade, now)
-  book.cards = book.cards.map((item) => (item.id === id ? next : item))
-  const key = dayKey(now)
-  book.days[key] = (book.days[key] ?? 0) + 1
-  if (grade !== 'again') book.correct += 1
-  await saveBook(book)
-  return next
+export function gradeCard(
+  id: string,
+  grade: CardGrade,
+  now = Date.now(),
+  expectedDueAt?: number,
+): Promise<LearningCard | null> {
+  return enqueue(async () => {
+    const book = await loadBook()
+    const index = book.cards.findIndex((item) => item.id === id)
+    const card = book.cards[index]
+    if (!card || card.dueAt > now || (expectedDueAt !== undefined && card.dueAt !== expectedDueAt)) return null
+    const next = schedule(card, grade, now)
+    book.cards[index] = next
+    const key = dayKey(now)
+    book.days[key] = (book.days[key] ?? 0) + 1
+    if (grade !== 'again') book.correct += 1
+    await writeLocal(LEARNING_KEY, book)
+    return next
+  })
 }
 
 export function dueCards(cards: LearningCard[], now = Date.now(), limit = REVIEW_LIMIT): LearningCard[] {
@@ -256,12 +295,12 @@ export function dueCards(cards: LearningCard[], now = Date.now(), limit = REVIEW
 }
 
 function computeStreak(days: Record<string, number>, now: number): number {
-  let cursor = now
+  const cursor = new Date(now)
   let streak = 0
-  if (!days[dayKey(cursor)]) cursor -= DAY_MS
-  while (days[dayKey(cursor)]) {
+  if (!days[dayKey(now)]) cursor.setDate(cursor.getDate() - 1)
+  while (days[dayKey(cursor.getTime())]) {
     streak += 1
-    cursor -= DAY_MS
+    cursor.setDate(cursor.getDate() - 1)
   }
   return streak
 }
@@ -299,25 +338,55 @@ export async function importCards(raw: unknown): Promise<ImportResult> {
       ? ((raw as { cards: unknown[] }).cards)
       : null
   if (!list) throw new Error('文件里没有 cards 数组')
-  const book = await loadBook()
-  const seen = new Set(book.cards.map((card) => cardKey(card.text, card.targetLang)))
-  let added = 0
-  let skipped = 0
-  for (const item of list) {
-    const card = normalizeCard(item)
-    if (!card) {
-      skipped += 1
-      continue
+  return enqueue(async () => {
+    const book = await loadBook()
+    const seen = new Set(book.cards.map(cardKey))
+    const ids = new Set(book.cards.map((card) => card.id))
+    const added: LearningCard[] = []
+    for (const item of list) {
+      const card = normalizeCard(item)
+      if (!card?.translation) continue
+      const key = cardKey(card)
+      if (seen.has(key)) continue
+      seen.add(key)
+      while (ids.has(card.id)) card.id = newId()
+      ids.add(card.id)
+      added.push(card)
     }
-    const key = cardKey(card.text, card.targetLang)
-    if (seen.has(key)) {
-      skipped += 1
-      continue
+    if (added.length) {
+      book.cards = added.concat(book.cards)
+      await writeLocal(LEARNING_KEY, book)
     }
-    seen.add(key)
-    book.cards = [card, ...book.cards]
-    added += 1
+    return { added: added.length, skipped: list.length - added.length }
+  })
+}
+
+export async function executeLearning(command: LearningCommand): Promise<LearningResult> {
+  const { action } = command
+  switch (action) {
+    case 'save':
+      return { action, created: (await saveCard(command.input)).created }
+    case 'grade':
+      return { action, graded: Boolean(await gradeCard(command.id, command.grade, Date.now(), command.dueAt)) }
+    case 'remove':
+      await removeCard(command.id)
+      return { action }
+    case 'clear':
+      await clearCards()
+      return { action }
+    case 'import':
+      return { action, ...await importCards(command.data) }
   }
-  await saveBook(book)
-  return { added, skipped }
+}
+
+export async function requestLearning<T extends LearningCommand>(
+  command: T,
+): Promise<Extract<LearningResult, { action: T['action'] }>> {
+  const api = ext()
+  const request: LearningRequest = { type: 'yuyi:learning', command }
+  const reply: unknown = api ? await api.runtime.sendMessage(request) : await executeLearning(command)
+  if (!isLearningReply(reply)) throw new Error('生词本没有响应，请重试')
+  if (reply.action === 'error') throw new Error(reply.message)
+  if (reply.action !== command.action) throw new Error('生词本响应异常，请重试')
+  return reply as Extract<LearningResult, { action: T['action'] }>
 }

@@ -2,7 +2,7 @@ import type { ContextScope, Settings } from '../storage/settings'
 import { SETTINGS_KEY, loadSettings } from '../storage/settings'
 import type { ShortcutSettings } from '../core/shortcuts'
 import { defaultShortcuts } from '../core/shortcuts'
-import { saveCard } from '../storage/learning'
+import { requestLearning } from '../storage/learning'
 import type { DictionaryEntry } from '../core/dictionary/types'
 import { entryText } from '../core/dictionary/format'
 import { snapshotEntry } from '../core/dictionary/snapshot'
@@ -70,6 +70,7 @@ let current: SelectionHit | null = null
 let pendingHit: SelectionHit | null = null
 let lastTranslation = ''
 let lastDictionary: DictionaryEntry | null = null
+let lastSourceLang = 'auto'
 let lastTargetLang = ''
 let pendingVisibleText = ''
 let cancelRequest: (() => void) | null = null
@@ -245,23 +246,22 @@ function ensureBubble(): Bubble {
   return bubble
 }
 
-async function saveCurrentSelection(translation?: string): Promise<boolean> {
+async function saveCurrentSelection(translation?: string): Promise<boolean | 'existing'> {
   const text = translation || lastTranslation
-  if (!current || !text) return false
-  try {
-    await saveCard({
+  if (!current || !text || !ext()) return false
+  const result = await requestLearning({
+    action: 'save',
+    input: {
       text: current.text,
       translation: text,
       dictionary: lastDictionary ?? undefined,
       sourceUrl: location.href,
       sourceTitle: document.title,
-      sourceLang: settings?.sourceLang ?? 'auto',
-      targetLang: lastTargetLang || resolveTargetLang(settings?.targetLang ?? 'zh-CN', current.text),
-    })
-    return true
-  } catch {
-    return false
-  }
+      sourceLang: lastSourceLang,
+      targetLang: lastTargetLang,
+    },
+  })
+  return result.created || 'existing'
 }
 
 function speak(text: string, lang?: string): void {
@@ -285,6 +285,7 @@ function startTranslation(hit: SelectionHit): void {
   }
   const word = looksLikeWord(hit.text)
   const targetLang = resolveTargetLang(settings.targetLang, hit.text)
+  lastSourceLang = settings.sourceLang
   lastTargetLang = targetLang
   const query = engineMode ? null : dictionaryQueryFor(settings.dictionary, hit.text)
   const expandable = !word && !query && hit.scope !== 'page' && hit.block !== null && hit.text.length <= MAX_SELECTION_CHARS

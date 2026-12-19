@@ -41,7 +41,7 @@ export type BubbleHandlers = {
   onCopy: (text: string) => void
   onSpeak: (text: string, lang?: string) => void
   onAudio: (url: string, word: string) => void
-  onSave: (text: string) => Promise<boolean> | void
+  onSave: (text: string) => Promise<boolean | 'existing'> | void
   onRetry: () => void
   onEngineTranslate: () => void
   onDictionaryTranslate: () => void
@@ -242,6 +242,7 @@ const STYLE = `
   }
   .err-text { font-size: 12.5px; line-height: 1.5; color: var(--text); }
 
+  .save-notice { padding: 4px 12px 8px; color: var(--text-muted); font-size: 12px; }
   .foot {
     display: flex;
     flex-direction: column;
@@ -706,6 +707,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     '</div>',
     '<div class="body"></div>',
     '<div class="ctx" hidden><pre class="ctx-text"></pre></div>',
+    '<div class="save-notice" role="status" hidden></div>',
     '<div class="foot">',
     '<button class="meta" type="button" aria-expanded="false"></button>',
     '<div class="acts">',
@@ -726,6 +728,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
   const body = panel.querySelector('.body') as HTMLElement
   const ctx = panel.querySelector('.ctx') as HTMLElement
   const ctxText = panel.querySelector('.ctx-text') as HTMLElement
+  const saveNotice = panel.querySelector('.save-notice') as HTMLElement
   const foot = panel.querySelector('.foot') as HTMLElement
   const meta = panel.querySelector('.meta') as HTMLButtonElement
   const engineButton = panel.querySelector('[data-action="engine"]') as HTMLButtonElement
@@ -802,7 +805,11 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     })
   }
 
+  let saveVersion = 0
+
   function resetActions(): void {
+    saveVersion += 1
+    saveNotice.hidden = true
     engineButton.hidden = true
     dictionaryButton.hidden = true
     speakButton.hidden = true
@@ -1014,21 +1021,31 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
     button.setAttribute('aria-label', '已收藏')
   }
 
-  function isPromise(value: unknown): value is Promise<boolean> {
-    return Boolean(value && typeof (value as Promise<boolean>).then === 'function')
-  }
-
-  function saveFromCard(button: HTMLButtonElement, text: string): void {
-    const result = handlers.onSave(text)
-    if (isPromise(result)) {
-      void result
-        .then((saved) => {
-          if (saved) applyEngineSaved(button)
-        })
-        .catch(() => undefined)
-      return
+  async function saveFromCard(button: HTMLButtonElement, text: string): Promise<void> {
+    if (button.disabled) return
+    const version = saveVersion
+    button.disabled = true
+    saveNotice.hidden = true
+    let result: boolean | 'existing' | void
+    try {
+      result = await handlers.onSave(text)
+    } catch {
+      result = false
     }
-    applyEngineSaved(button)
+    if (button === saveButton && version !== saveVersion) return
+    if (!panel.contains(button)) return
+    if (result === false) {
+      button.disabled = false
+    } else if (button === saveButton) {
+      applySaved(true)
+    } else {
+      applyEngineSaved(button)
+    }
+    if (result === false || result === 'existing') {
+      saveNotice.textContent = result === false ? '收藏失败，请再点一次收藏' : '已在生词本中，保留了原译文'
+      saveNotice.hidden = false
+      schedulePosition()
+    }
   }
 
   function markEngineCopied(button: HTMLButtonElement): void {
@@ -1203,7 +1220,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       } else if (run && action === 'speak' && run.text) {
         handlers.onSpeak(run.text)
       } else if (run && action === 'save' && run.text) {
-        saveFromCard(cardAction, run.text)
+        void saveFromCard(cardAction, run.text)
       } else if (action === 'more') {
         handlers.onMoreContext()
       }
@@ -1244,17 +1261,7 @@ export function createBubble(handlers: BubbleHandlers): Bubble {
       return
     }
     if (action === 'save') {
-      if (!latestText) return
-      const result = handlers.onSave(latestText)
-      if (isPromise(result)) {
-        void result
-          .then((saved) => {
-            if (saved) applySaved(true)
-          })
-          .catch(() => undefined)
-      } else {
-        applySaved(true)
-      }
+      if (latestText) void saveFromCard(saveButton, latestText)
       return
     }
     if (action === 'more') {

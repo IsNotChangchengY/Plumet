@@ -4,6 +4,7 @@ import { CardDictionary } from './CardDictionary'
 
 type Props = {
   cards: LearningCard[]
+  now?: number
   onRemove: (id: string) => void
 }
 
@@ -19,12 +20,15 @@ function formatDate(at: number): string {
   return new Date(at).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
 
-function formatDue(card: LearningCard): string {
-  const days = Math.max(1, Math.round((card.dueAt - Date.now()) / 86400000))
-  return `${days} 天后`
+function formatDue(remaining: number): string {
+  const minutes = Math.ceil(remaining / 60000)
+  if (minutes < 60) return `${minutes} 分钟后`
+  const hours = Math.ceil(minutes / 60)
+  if (hours < 24) return `${hours} 小时后`
+  return `${Math.ceil(hours / 24)} 天后`
 }
 
-export function CardList({ cards, onRemove }: Props) {
+export function CardList({ cards, now = Date.now(), onRemove }: Props) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
 
   if (cards.length === 0) {
@@ -46,7 +50,7 @@ export function CardList({ cards, onRemove }: Props) {
   return (
     <div className="learn-list">
       {cards.map((card) => {
-        const due = card.dueAt <= Date.now()
+        const due = card.dueAt <= now
         const open = expanded[card.id] === true
         return (
           <article key={card.id} className={`learn-card${open ? ' open' : ''}`}>
@@ -63,7 +67,7 @@ export function CardList({ cards, onRemove }: Props) {
                   </svg>
                 </span>
                 <span className="learn-card-text">{card.text}</span>
-                {due ? <span className="tag brand">待复习</span> : <span className="tag">{formatDue(card)}</span>}
+                {due ? <span className="tag brand">待复习</span> : <span className="tag">{formatDue(card.dueAt - now)}</span>}
               </button>
               <button type="button" className="btn ghost small" onClick={() => onRemove(card.id)}>
                 删除
@@ -84,11 +88,13 @@ export function CardList({ cards, onRemove }: Props) {
                   ) : (
                     <span>手动收藏</span>
                   )}
-                  <span>{formatDate(card.createdAt)}</span>
+                  {card.createdAt > 0 ? <span>{formatDate(card.createdAt)}</span> : null}
                   <span>
                     {card.sourceLang} → {card.targetLang}
                   </span>
-                  <span>已复习 {card.reps} 次</span>
+                  <span>
+                    {card.reviewCount === undefined ? `连续记住 ${card.reps} 次` : `已复习 ${card.reviewCount} 次`}
+                  </span>
                   {card.lapses > 0 ? <span>忘记 {card.lapses} 次</span> : null}
                 </div>
               </>
