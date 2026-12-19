@@ -267,3 +267,162 @@ describe('网页翻译请求', () => {
     }
   })
 })
+
+describe('组件化评论区的划词与逐段请求', () => {
+  function message(text: string, selected = false): string {
+    return `
+      <stream-comment-renderer class="stream-comment-thread-renderer">
+        <div class="stream-comment-renderer" id="body">
+          <div class="stream-comment-renderer" id="main">
+            <div class="stream-comment-renderer" id="header"><a>@name</a><time>yesterday</time></div>
+            <div class="stream-comment-renderer" id="comment-content">
+              <rich-expander class="stream-comment-renderer">
+                <rich-string class="stream-comment-renderer" id="content-text" slot="content">
+                  <span dir="auto"${selected ? ' id="selected"' : ''}>${text}</span>
+                </rich-string>
+              </rich-expander>
+            </div>
+            <div class="stream-comment-renderer" id="actions"><button>Like</button></div>
+          </div>
+        </div>
+      </stream-comment-renderer>`
+  }
+
+  function thread(text: string, replies = '', selected = false): string {
+    return `
+      <stream-comment-thread-renderer>
+        ${message(text, selected)}
+        <div class="stream-comment-thread-renderer" id="replies">
+          <stream-comment-replies-renderer>
+            <div class="stream-comment-replies-renderer">${replies}</div>
+          </stream-comment-replies-renderer>
+        </div>
+      </stream-comment-thread-renderer>`
+  }
+
+  function selectText(block: Element): string {
+    const range = document.createRange()
+    range.selectNodeContents(block.firstChild!)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    try {
+      return readSelection({ contextChars: 600, scope: 'section' })?.context ?? ''
+    } finally {
+      selection.removeAllRanges()
+    }
+  }
+
+  it('子节点共享宿主的样式类时，顶层评论仍然能取到前后两条正文', () => {
+    const block = mount(`<stream-comments>
+      ${thread('Previous discussion.', message('Unrelated nested reply.'))}
+      ${thread('I am down.', '', true)}
+      ${thread('Great idea!')}
+    </stream-comments>`)
+    const selection = selectText(block)
+    const page = pageConversationContext(block, 'I am down.', '')
+    for (const value of [selection, page]) {
+      expect(value).toContain('上文：Previous discussion.')
+      expect(value).toContain('下文：Great idea!')
+      expect(value).not.toMatch(/nested|@name|yesterday|Like|父评论：/)
+    }
+  })
+
+  it('展开的回复从正文内部定位到父评论和同层回复，隔离相邻讨论', () => {
+    const replies = message('At noon?') + message('I am down.', true) + message('See you!')
+    const block = mount(`<stream-comments>
+      ${thread('Another topic.')}
+      ${thread('Lunch by the river?', replies)}
+      ${thread('Unrelated discussion.')}
+    </stream-comments>`)
+    for (const value of [selectText(block), pageConversationContext(block, 'I am down.', '')]) {
+      expect(value).toContain('父评论：Lunch by the river?')
+      expect(value).toContain('上文：At noon?')
+      expect(value).toContain('下文：See you!')
+      expect(value).not.toMatch(/Another|Unrelated|@name|yesterday|Like/)
+    }
+  })
+
+  it('插槽只读分配给正文的可见原文，跳过未分配文字和备用文字', () => {
+    const block = mount(`
+      <section class="comments">
+        <post-message><span slot="content">Lunch?<button>Vote</button></span><span>Private draft</span></post-message>
+        <post-message><span slot="content" id="selected">I am down.</span></post-message>
+      </section>`)
+    for (const host of document.querySelectorAll('post-message')) {
+      host.attachShadow({ mode: 'open' }).innerHTML = '<div class="message-body"><slot name="content">Fallback</slot></div>'
+    }
+    expect(neighborContext(block, 'previous')).toBe('Lunch?')
+    expect(selectText(block)).toContain('段落上下文：I am down.')
+  })
+
+  it('外层侧栏中的独立讨论区不丢邻居，也不跨到外面的控件', () => {
+    const block = mount(`
+      <aside role="complementary">
+        <button>Outside button</button>
+        <div class="comments"><div role="comment">Lunch?</div>
+          <div role="comment"><p contenteditable="false" id="selected">I am down.</p></div>
+          <div role="comment" hidden>Hidden message</div>
+        </div>
+        <div role="comment">Outside discussion</div>
+      </aside>`)
+    const result = selectText(block)
+    expect(result).toContain('上文：Lunch?')
+    expect(result).not.toMatch(/Outside|Hidden/)
+  })
+})
+
+describe('讨论边界', () => {
+  it('行内文字标识不截断选区到评论卡片的路径', () => {
+    const block = mount(`
+      <news-comment-thread>
+        <news-comment-view-model><span slot="content"><span id="root-comment">Where to meet?</span></span></news-comment-view-model>
+        <div class="replies">
+          <news-comment-view-model>At the park?</news-comment-view-model>
+          <news-comment-view-model><div class="comment-body"><span id="reply-comment"><b id="selected">I am down.</b></span></div></news-comment-view-model>
+        </div>
+      </news-comment-thread>`)
+    expect(context(block)).toContain('父评论：Where to meet?')
+    expect(context(block)).toContain('上文：At the park?')
+  })
+
+  it('主评论的外壳和实际组件都带有评论标记时仍能读到父评论', () => {
+    const block = mount(`
+      <stream-comment-thread>
+        <div id="comment"><stream-comment-view-model><div class="comment-body">Meet at six?</div></stream-comment-view-model></div>
+        <div class="replies">
+          <stream-comment-view-model><p id="selected">I am down.</p></stream-comment-view-model>
+        </div>
+      </stream-comment-thread>`)
+    expect(context(block)).toContain('父评论：Meet at six?')
+  })
+
+  it('单个讨论的主评论只取自己已展开的直接回复', () => {
+    const block = mount(`
+      <section class="comment-thread">
+        <div class="comment"><p id="selected">I am down.</p></div>
+        <div class="replies">
+          <button>Show more</button>
+          <details><div class="reply">Collapsed</div></details>
+          <div class="reply" hidden>Closed</div>
+          <div><div class="reply">Dinner?<div class="replies"><div class="reply">Nested</div></div></div></div>
+          <div class="reply">See you.</div>
+          <div class="reply">Later.</div>
+        </div>
+      </section>`)
+    const result = context(block)
+    expect(result).toContain('回复：\nDinner?\nSee you.')
+    expect(result).not.toMatch(/Closed|Collapsed|Show more|Nested|Later/)
+    expect(context(block, 'segment')).not.toContain('Dinner?')
+    expect(pageConversationContext(block, 'I am down.', '')).toBe('回复：Dinner?')
+  })
+
+  it('跨语言的同层发言有独立的评论身份，保留原文并排除插件译文', () => {
+    const block = mount(`
+      <div class="comment">这场比赛最后那一球到底有没有出界？回放里看起来压线了。<span data-yuyi="trans">Did it go out?</span></div>
+      <div class="comment" id="selected">It was just inside the line!</div>`)
+    const value = neighborContext(block, 'previous', 'It was just inside the line!')
+    expect(value).toContain('这场比赛')
+    expect(value).not.toContain('Did it go out?')
+  })
+})

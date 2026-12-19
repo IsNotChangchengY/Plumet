@@ -6,6 +6,7 @@ import { isYuyiNode } from './ui-mark'
 export const CONTEXT_LABELS = {
   headings: '章节：',
   parent: '父评论：',
+  replies: '回复：',
   previous: '上文：',
   next: '下文：',
   list: '列表：',
@@ -248,8 +249,7 @@ export function headingChain(block: Element | null, root: ParentNode = document)
   return chain.map((entry) => entry.text).join(' › ')
 }
 
-function unitContext(raw: string, direction: 'previous' | 'next', selection: string): string {
-  if (crossesLanguage(raw, selection)) return ''
+function unitContext(raw: string, direction: 'previous' | 'next'): string {
   const sentences = sentencesOf(raw)
   if (sentences.length === 0) return ''
   if (direction === 'previous') {
@@ -265,12 +265,13 @@ function adjacentText(
   conversation: Conversation | null,
 ): string {
   if (conversation) {
-    const lines = conversation[direction].map((raw) => unitContext(raw, direction, selection)).filter(Boolean)
+    const lines = conversation[direction].map((raw) => unitContext(raw, direction)).filter(Boolean)
     if (!lines.length && direction === 'previous' && conversation.speaker) return clampHead(conversation.speaker, 80)
     return lines.join('\n')
   }
   const unit = edgeUnit(block, direction)
-  return unit ? unitContext(textOf(unit), direction, selection) : ''
+  const raw = textOf(unit)
+  return crossesLanguage(raw, selection) ? '' : unitContext(raw, direction)
 }
 
 export function neighborContext(block: Element | null, direction: 'previous' | 'next', selection = ''): string {
@@ -439,8 +440,9 @@ export function pageConversationContext(block: Element, selection: string, title
   return assemble([
     { label: '页面标题：', text: flattenText(title, 60) },
     { label: CONTEXT_LABELS.parent, text: clampHead(conversation.parent, 140) },
-    { label: CONTEXT_LABELS.previous, text: clampTail(unitContext(previous, 'previous', selection), 90) },
-    { label: CONTEXT_LABELS.next, text: clampHead(unitContext(next, 'next', selection), 90) },
+    { label: CONTEXT_LABELS.replies, text: clampHead(conversation.replies[0] ?? '', 90) },
+    { label: CONTEXT_LABELS.previous, text: clampTail(unitContext(previous, 'previous'), 90) },
+    { label: CONTEXT_LABELS.next, text: clampHead(unitContext(next, 'next'), 90) },
   ], 240)
 }
 
@@ -463,6 +465,7 @@ export function buildStructuredContext(input: StructuredContextInput): string {
   if (conversation) {
     dialogue.push(
       { label: CONTEXT_LABELS.parent, text: clampHead(conversation.parent, 300) },
+      { label: CONTEXT_LABELS.replies, text: conversation.replies.map((text) => unitContext(text, 'next')).join('\n') },
       { label: CONTEXT_LABELS.previous, text: adjacentText(block, 'previous', input.selection, conversation) },
       { label: CONTEXT_LABELS.next, text: adjacentText(block, 'next', input.selection, conversation) },
     )
