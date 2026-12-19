@@ -2,6 +2,7 @@ import type { PageCommandName, PageCommandResult, PageState } from '../../core/m
 import type { PageMode, Settings } from '../../storage/settings'
 import { loadSettings } from '../../storage/settings'
 import { resolveTargetLang } from '../../core/lang'
+import { pageConversationContext } from '../structure'
 import { isYuyiNode } from '../ui-mark'
 import { ext } from '../../core/webext'
 import { requestTextTranslation } from '../translate-client'
@@ -264,6 +265,14 @@ function markFailed(batch: PageUnit[], message: string): void {
   state = { ...state, failed: state.failed + batch.length, message }
 }
 
+function conversationContexts(batch: PageUnit[]): string[] | undefined {
+  if (!settings?.selectionContextChars || settings.selectionContextScope === 'segment') return
+  const engine = settings.pageEngine || settings.translateEngines[0]
+  if (!engine?.startsWith('ai:')) return
+  const contexts = batch.map((unit) => pageConversationContext(unit.element, unit.text, document.title))
+  return contexts.some(Boolean) ? contexts : undefined
+}
+
 function runBatch(batch: PageUnit[]): Promise<void> {
   return new Promise((resolve) => {
     const key = batch[0]?.id ?? ''
@@ -278,6 +287,7 @@ function runBatch(batch: PageUnit[]): Promise<void> {
     const cancel = requestTextTranslation(
       {
         segments: batch.map((unit) => unit.inline?.marked ?? unit.text),
+        segmentContexts: conversationContexts(batch),
         sourceLang: settings?.sourceLang ?? 'auto',
         targetLang,
         engineId: settings?.pageEngine,

@@ -67,7 +67,7 @@ export function createAiProvider(config: AiProviderConfig): TranslateProvider {
           text,
           sourceLang: request.sourceLang,
           targetLang: request.targetLang,
-          context: request.context,
+          context: [request.context, request.segmentContexts?.[0]].filter(Boolean).join('\n'),
           glossary: request.glossary,
         })
         if (request.onDelta) {
@@ -86,6 +86,7 @@ export function createAiProvider(config: AiProviderConfig): TranslateProvider {
           sourceLang: request.sourceLang,
           targetLang: request.targetLang,
           context: request.context,
+          segmentContexts: request.segmentContexts?.slice(output.length, output.length + group.length),
           glossary: request.glossary,
         })
         const raw = await chatText(config, messages, request.signal)

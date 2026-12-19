@@ -83,12 +83,7 @@ function blockContaining(node: Node | null, stop: Element | null): Element | nul
       const element = current as Element
       if (isBlockElement(element) && (element.textContent ?? '').trim()) return element
     }
-    const root = current.getRootNode()
-    if (root instanceof ShadowRoot && root.host) {
-      current = root.host
-      continue
-    }
-    current = current.parentNode
+    current = current instanceof ShadowRoot ? current.host : current.parentNode
   }
   return null
 }

@@ -101,6 +101,7 @@ export function makeCacheKey(input: {
   targetLang: string
   segments: string[]
   context?: string
+  segmentContexts?: string[]
   revision?: string
 }): string {
   return hashKey([
@@ -109,6 +110,7 @@ export function makeCacheKey(input: {
     input.sourceLang,
     input.targetLang,
     input.context ? canonicalSegment(input.context) : '',
+    ...(input.segmentContexts ? input.segmentContexts.map(canonicalSegment) : []),
     input.segments.map(canonicalSegment).join('\u0000'),
   ])
 }
@@ -118,6 +120,7 @@ export function makeSegmentCacheKey(input: {
   sourceLang: string
   targetLang: string
   segment: string
+  context?: string
   revision?: string
 }): string {
   return hashKey([
@@ -125,6 +128,7 @@ export function makeSegmentCacheKey(input: {
     input.revision ?? '',
     input.sourceLang,
     input.targetLang,
+    ...(input.context ? [canonicalSegment(input.context)] : []),
     canonicalSegment(input.segment),
   ])
 }

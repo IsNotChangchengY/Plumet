@@ -54,6 +54,7 @@ export type TextInput = {
   sourceLang: string
   targetLang: string
   context?: string
+  segmentContexts?: string[]
   engineId?: string
   engineIds?: string[]
   silent?: boolean
@@ -137,6 +138,7 @@ export function requestTextTranslation(input: TextInput, handlers: TextHandlers)
       sourceLang: input.sourceLang,
       targetLang: input.targetLang,
       context: input.context || undefined,
+      segmentContexts: input.segmentContexts,
       engineId: input.engineId || undefined,
       engineIds: input.engineIds && input.engineIds.length > 0 ? input.engineIds : undefined,
       silent: input.silent || undefined,

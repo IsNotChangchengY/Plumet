@@ -389,22 +389,10 @@ function blockOf(node: Node): Element | null {
 export function pickBlock(range: Range | null): Element | null {
   if (!range) return null
   const shadow = range.startContainer.getRootNode()
-  if (shadow instanceof ShadowRoot) return shadow.host
-  let current: Node | null = range.startContainer
+  let current = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement
   while (current && current !== document.body) {
-    if (current.nodeType === Node.ELEMENT_NODE) {
-      const element: Element = current as Element
-      if (isBlockElement(element) && (element.textContent ?? '').trim()) return element
-    }
-    const owner: Node = current.getRootNode()
-    if (owner instanceof ShadowRoot) {
-      const hostElement: Element = owner.host
-      const hostText: string = owner.textContent ?? ''
-      if (isBlockElement(hostElement) && hostText.trim()) return hostElement
-      current = hostElement
-      continue
-    }
-    current = current.parentNode
+    if (isBlockElement(current) && current.textContent?.trim()) return current
+    current = current.parentElement
   }
-  return null
+  return shadow instanceof ShadowRoot ? shadow.host : null
 }

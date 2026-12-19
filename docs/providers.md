@@ -6,7 +6,7 @@
 
 `TranslateProvider`（`src/core/providers/types.ts`）含 `id`、`label`、`kind: 'mt' | 'ai'`、`translate(request)`。翻译引擎 id 为 `ai:<providerId>` 或 `mt:<baidu|microsoft|google-free|mymemory>`；词典独立，见第 6 节。
 
-- `TranslateRequest`：`segments`、`sourceLang`（可为 `auto`，MT 自行转码或本地检测）、`targetLang`、可选 `context` / `glossary` / `signal` / `onDelta`。上下文与术语只用于 AI 消歧，提示词限定只译【原文】；MT 忽略二者，缓存键也不计。
+- `TranslateRequest`：`segments`、`sourceLang`（可为 `auto`，MT 自行转码或本地检测）、`targetLang`、可选 `context` / `segmentContexts` / `glossary` / `signal` / `onDelta`。上下文与术语只用于 AI 消歧，提示词限定只译【原文】；MT 忽略二者，缓存键也不计。
 - `TranslateResponse`：`segments`、`engineLabel`，可选 `model`、`detectedLang`。
 - `onDelta` 只在 AI 单段且调用方传入时为真流式；其余无增量，MT 仅在返回后推整段或整批。服务商层不做失败降级：未就绪报 `config`，运行失败报原始错误。
 
@@ -31,6 +31,7 @@
 - `POST {baseUrl}/chat/completions`（去尾部 `/`）。JSON：`model`、`messages`、`stream`、`temperature`（非数值时 0.3）；Key 非空才带 `Authorization: Bearer <key>`（Ollama 空 Key 不发）。
 - 单段且传 `onDelta`：`stream: true`，逐行解析 `data: {...}` 取 `choices[0].delta.content`，`[DONE]` 止；单段无 `onDelta` 时用非流式 `choices[0].message.content`；润色恒流式。
 - 多段：非流式、串行分组，每组 **≤16 段 / 2200 字符**；要求只回 `{"translations":[...]}`，经 `extractJsonObject()` + zod 校验，条数不符直接 `parse`，防段落错位。多段即便传了 `onDelta` 也整批返回后推送。
+- 网页逐段语境 `segmentContexts` 可选，长度与 `segments` 一致，空串表示该段没有额外语境。多段时按分组切片，与 `texts` 一起写入输入 JSON 的 `contexts`。单段和修复重试时将本段语境放入「页面上下文，仅用于理解」。模型只返回原文对应的译文，输出协议不变。
 - 预设（`src/core/providers/ai/presets.ts`）：OpenAI / ChatGPT、Gemini、Grok（xAI）、DeepSeek、硅基流动、Moonshot、智谱、通义千问兼容模式、Ollama、LM Studio、自定义；模型名只是建议，可手改。
 - Gemini 走官方 OpenAI 兼容层，Base URL 为 `https://generativelanguage.googleapis.com/v1beta/openai`（不是 `/v1beta/models`），复用适配器（流式与批量 JSON 稳定性待实测）。Grok 用 `https://api.x.ai/v1`；ChatGPT 是 OpenAI 官方接口，须自备 API Key，网页版无公开接口。
 - `AiProviderConfig.reasoningEffort` 为 `'' | 'low' | 'medium' | 'high'`。空串即设置页「跟随模型默认」，请求体**不带 `reasoning_effort`**，选档位才发；兼容层支持不一，老模型或网关可能直接 400。档位对该服务的翻译、检查、润色与「授权并测试」均生效。
@@ -63,7 +64,7 @@
 
 ### 4.3 内联标记（网页翻译）
 
-- canonical 形态 `<yN>…</yN>` 由 `src/content/page/inline.ts` 生成；AI 提示词要求原样保留，`PROMPT_VERSION` 为 3。
+- canonical 形态 `<yN>…</yN>` 由 `src/content/page/inline.ts` 生成；AI 提示词要求原样保留，`PROMPT_VERSION` 为 4。
 - `mt:` 引擎由 `src/core/engine.ts` 的 `toPlaceholderMarkup()` 把 `<yN>` / `</yN>` 换成 `【N】` / `【/N】`（U+3010 / U+3011）再发，`fromPlaceholderMarkup()` 还原。只转含 canonical 标记的段；原文自带占位符语法的段由采集层退纯文本。
 - 百度标准版实测（2026-11-25）：`<y0>` 在批量拼行里会被当 HTML 标签跨段重排 / 补全 / 泄漏，单段有时保留、行为不一致；`【0】` / `【/0】` 在 3 行与 5 行批量中均原样保留、位置正确。其他写法不可用：`{{0}}` 变全角 `｛｛0｝｝`；`[[0]]` 与 `<0>` 被剥掉；`&lt;y0&gt;` 的分号变全角。
 - 其他引擎（待验证）：MyMemory 单段保留 `【0】`；谷歌免费通道此前保留原始 `<y0>`；微软 / Azure 按纯文本处理（预期会剥标签，未复测）。

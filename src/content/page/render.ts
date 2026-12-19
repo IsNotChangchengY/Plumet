@@ -148,6 +148,13 @@ export function restorePage(): void {
   }
 }
 
+export function pageOriginal(element: Element): HTMLElement | null {
+  const id = element.getAttribute('data-yuyi-unit')
+  const record = id ? records.get(id) : null
+  if (record?.unit.element !== element || record.orig?.parentElement !== element) return null
+  return record.orig
+}
+
 export function hasPageTranslations(): boolean {
   return records.size > 0
 }

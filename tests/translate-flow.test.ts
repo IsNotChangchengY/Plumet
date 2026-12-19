@@ -498,3 +498,76 @@ describe('后台请求校验', () => {
     expect(events).toHaveLength(0)
   })
 })
+
+describe('AI 网页翻译的逐段语境', () => {
+  const calls: string[] = []
+  const first = '父评论：Does the river have a bank?'
+  const second = '父评论：Where can I withdraw cash?'
+
+  beforeEach(async () => {
+    calls.length = 0
+    await saveSettings({
+      ...DEFAULT_SETTINGS,
+      aiProviders: [{
+        id: 'mock', label: 'Mock', presetId: 'custom', baseUrl: 'https://mock.local/v1',
+        apiKey: 'test', model: 'mock', temperature: 0.2, reasoningEffort: '',
+      }],
+    })
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { messages: { content: string }[] }
+      const user = body.messages[1].content
+      calls.push(user)
+      const input = user.split('【输入】\n')[1]
+      let content: string
+      if (input) {
+        const data = JSON.parse(input) as { contexts: string[] }
+        content = JSON.stringify({ translations: data.contexts.map((item) => item === first ? '河岸' : '银行') })
+      } else {
+        content = user.includes(second) ? '<y0>银行</y0>' : '河岸'
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content } }] }), { status: 200 })
+    })
+  })
+
+  async function translate(segments: string[], segmentContexts: string[]) {
+    const events: JobEvent[] = []
+    handleJobMessage(fakePort(events), {
+      kind: 'translate', requestId: 'ctx-page', engineId: 'ai:mock', segments, segmentContexts,
+      sourceLang: 'en', targetLang: 'zh-CN', silent: true, cacheSegments: true,
+    })
+    const terminal = await waitForTerminal(events)
+    if (terminal.kind !== 'done') throw new Error(JSON.stringify(terminal))
+    return terminal.result
+  }
+
+  it('同一句在两个讨论下分别缓存，整批命中、调序和部分命中都保留对应关系', async () => {
+    const segments = ['bank', 'bank']
+    expect((await translate(segments, [first, second])).segments).toEqual(['河岸', '银行'])
+    expect((await translate(segments, [first, second])).cached).toBe(true)
+    expect(await translate(segments, [second, first])).toMatchObject({ cached: true, segments: ['银行', '河岸'] })
+    expect(calls).toHaveLength(1)
+    expect(await translate(['bank', 'another bank'], [second, first])).toMatchObject({
+      cached: false, segments: ['银行', '河岸'],
+    })
+    expect(calls[1]).toContain('【页面上下文，仅用于理解】\n' + first)
+    expect(calls[1]).not.toContain(second)
+    expect(calls[1]).toContain('【原文】\nanother bank')
+  })
+
+  it('命中部分缓存后，修复内联标记只带坏段的语境', async () => {
+    await translate(['bank', 'bank'], [first, second])
+    const result = await translate(['bank', '<y0>bank</y0>', 'river'], [first, second, first])
+    expect(result.segments).toEqual(['河岸', '<y0>银行</y0>', '河岸'])
+    expect(calls).toHaveLength(3)
+    expect(calls[2]).toContain(second)
+    expect(calls[2]).not.toContain(first)
+  })
+
+  it('引擎二次分批时给各批传对应的上下文切片', async () => {
+    const segments = ['a'.repeat(1200), 'b'.repeat(1200), 'c']
+    expect((await translate(segments, [first, second, second])).segments).toEqual(['河岸', '银行', '银行'])
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).not.toContain(second)
+    expect(calls[1]).not.toContain(first)
+  })
+})

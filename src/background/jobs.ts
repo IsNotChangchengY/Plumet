@@ -126,6 +126,7 @@ async function translateAndReport(
             sourceLang: request.sourceLang,
             targetLang,
             context: request.context,
+            segmentContexts: request.segmentContexts,
             glossary: settings.glossary,
             signal: job.controller.signal,
           },

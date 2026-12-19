@@ -7,6 +7,7 @@ export type TranslateRequest = {
   sourceLang: string
   targetLang: string
   context?: string
+  segmentContexts?: string[]
   glossary?: GlossaryEntry[]
   signal?: AbortSignal
   onDelta?: (delta: string) => void
