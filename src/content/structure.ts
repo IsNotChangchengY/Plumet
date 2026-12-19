@@ -1,9 +1,11 @@
 import type { ContextScope } from '../storage/settings'
 import { MAX_SELECTION_CHARS, WINDOW_LABEL, buildContextWindowForRange, composeContext, isBlockElement } from './context'
+import { conversationAt, parentAcrossShadow, type Conversation } from './conversation'
 import { isYuyiNode } from './ui-mark'
 
 export const CONTEXT_LABELS = {
   headings: '章节：',
+  parent: '父评论：',
   previous: '上文：',
   next: '下文：',
   list: '列表：',
@@ -22,10 +24,6 @@ const NEIGHBOR_DEPTH = 4
 const NEIGHBOR_UNIT_RATIO = 0.6
 const NEIGHBOR_SIBLINGS = 3
 const NEIGHBOR_MIN_CHARS = 12
-const CONVERSATION_UNITS = 2
-const CONVERSATION_SCAN = 8
-const CONVERSATION_TAGS = /(comment|message|chat|reply|thread)/i
-const CONVERSATION_EXCLUDE = /(body|content|text|header|meta|author|avatar|toolbar|action|footer|time|editor|input)/i
 const SHADOW_TEXT_DEPTH = 8
 const CHROME_TAGS = new Set(['HEADER', 'NAV', 'ASIDE', 'FOOTER', 'MENU'])
 const CHROME_ROLES = new Set([
@@ -178,16 +176,6 @@ function isContentLike(element: Element | null): element is Element {
   return interactiveDensity(element) < 0.5
 }
 
-function isConversationItem(element: Element): boolean {
-  const tag = element.tagName.toLowerCase()
-  const signature = [tag, element.id, ...Array.from(element.classList)].join(' ').toLowerCase()
-  if (!CONVERSATION_TAGS.test(signature)) return false
-  if (CONVERSATION_EXCLUDE.test(signature)) return false
-  if (element.getAttribute('role') === 'listitem') return true
-  if (tag === 'li' || tag.includes('-')) return true
-  return /(comment|message|chat|reply|thread)[-_]?(item|row|card|thread|entry)/.test(signature)
-}
-
 function sentencesOf(text: string): string[] {
   return text
     .replace(/\s+/g, ' ')
@@ -260,8 +248,7 @@ export function headingChain(block: Element | null, root: ParentNode = document)
   return chain.map((entry) => entry.text).join(' › ')
 }
 
-function unitContext(unit: Element, direction: 'previous' | 'next', selection: string): string {
-  const raw = textOf(unit)
+function unitContext(raw: string, direction: 'previous' | 'next', selection: string): string {
   if (crossesLanguage(raw, selection)) return ''
   const sentences = sentencesOf(raw)
   if (sentences.length === 0) return ''
@@ -271,47 +258,23 @@ function unitContext(unit: Element, direction: 'previous' | 'next', selection: s
   return clampHead(sentences.slice(0, NEIGHBOR_SENTENCES).join(' '), NEIGHBOR_CHARS)
 }
 
-function conversationUnits(block: Element | null, direction: 'previous' | 'next'): Element[] {
-  let current = block
-  let hops = 0
-  while (current && hops <= NEIGHBOR_HOPS) {
-    if (isConversationItem(current)) {
-      const units: Element[] = []
-      const sameTagOnly = current.tagName === 'LI' || current.tagName.includes('-')
-      let sibling = direction === 'previous' ? current.previousElementSibling : current.nextElementSibling
-      let scanned = 0
-      while (sibling && units.length < CONVERSATION_UNITS && scanned < CONVERSATION_SCAN) {
-        scanned += 1
-        if ((!sameTagOnly || sibling.tagName === current.tagName) && isConversationItem(sibling) && isContentLike(sibling)) {
-          units.push(sibling)
-        }
-        sibling = direction === 'previous' ? sibling.previousElementSibling : sibling.nextElementSibling
-      }
-      if (units.length > 0) return direction === 'previous' ? units.reverse() : units
-    }
-    current = parentAcrossShadow(current)
-    hops += 1
+function adjacentText(
+  block: Element | null,
+  direction: 'previous' | 'next',
+  selection: string,
+  conversation: Conversation | null,
+): string {
+  if (conversation) {
+    const lines = conversation[direction].map((raw) => unitContext(raw, direction, selection)).filter(Boolean)
+    if (!lines.length && direction === 'previous' && conversation.speaker) return clampHead(conversation.speaker, 80)
+    return lines.join('\n')
   }
-  return []
+  const unit = edgeUnit(block, direction)
+  return unit ? unitContext(textOf(unit), direction, selection) : ''
 }
 
 export function neighborContext(block: Element | null, direction: 'previous' | 'next', selection = ''): string {
-  const units = conversationUnits(block, direction)
-  if (units.length > 0) {
-    return units
-      .map((unit) => unitContext(unit, direction, selection))
-      .filter(Boolean)
-      .join('\n')
-  }
-  const unit = edgeUnit(block, direction)
-  return unit ? unitContext(unit, direction, selection) : ''
-}
-
-function parentAcrossShadow(element: Element): Element | null {
-  const parent = element.parentElement
-  if (parent) return parent
-  const root = element.getRootNode()
-  return root instanceof ShadowRoot ? root.host : null
+  return adjacentText(block, direction, selection, conversationAt(block))
 }
 
 function edgeUnit(block: Element | null, direction: 'previous' | 'next'): Element | null {
@@ -468,6 +431,19 @@ function assemble(sections: Section[], budget: number): string {
   return lines.join('\n')
 }
 
+export function pageConversationContext(block: Element, selection: string, title: string): string {
+  const conversation = conversationAt(block, 1)
+  if (!conversation?.text || !conversation.text.includes(selection)) return ''
+  const previous = conversation.previous.at(-1) ?? ''
+  const next = conversation.next[0] ?? ''
+  return assemble([
+    { label: '页面标题：', text: flattenText(title, 60) },
+    { label: CONTEXT_LABELS.parent, text: clampHead(conversation.parent, 140) },
+    { label: CONTEXT_LABELS.previous, text: clampTail(unitContext(previous, 'previous', selection), 90) },
+    { label: CONTEXT_LABELS.next, text: clampHead(unitContext(next, 'next', selection), 90) },
+  ], 240)
+}
+
 export function buildStructuredContext(input: StructuredContextInput): string {
   const title = flattenText(input.title, 160)
   const host = flattenText(input.host, 120)
@@ -479,29 +455,44 @@ export function buildStructuredContext(input: StructuredContextInput): string {
   const budget = Math.max(0, MAX_SELECTION_CHARS - (header ? header.length + 1 : 0))
   const sections: Section[] = []
   if (input.extra) sections.push({ label: '', text: input.extra })
-  if (input.block && input.contextChars > 0) {
-    const blockText = input.blockText ?? textOf(input.block)
+  const block = input.block
+  const start = input.range?.startContainer
+  const anchor = start instanceof Element ? start : start?.parentElement ?? block
+  const conversation = input.scope === 'segment' || !block ? null : conversationAt(anchor)
+  const dialogue: Section[] = []
+  if (conversation) {
+    dialogue.push(
+      { label: CONTEXT_LABELS.parent, text: clampHead(conversation.parent, 300) },
+      { label: CONTEXT_LABELS.previous, text: adjacentText(block, 'previous', input.selection, conversation) },
+      { label: CONTEXT_LABELS.next, text: adjacentText(block, 'next', input.selection, conversation) },
+    )
+  }
+  if (block) {
+    const blockText = input.blockText ?? conversation?.text ?? textOf(block)
+    let windowLimit = input.contextChars
+    if (conversation) {
+      const remaining = budget - assemble(dialogue, budget).length - WINDOW_LABEL.length - input.selection.length - 3
+      windowLimit = Math.min(windowLimit, Math.max(0, Math.floor(remaining / 2)))
+    }
     const windowText = buildContextWindowForRange({
-      range: input.range,
-      block: input.block,
+      range: conversation ? null : input.range,
+      block,
       blockText,
       selection: input.selection,
-      maxChars: input.contextChars,
+      maxChars: windowLimit,
     })
     if (windowText) sections.push({ label: WINDOW_LABEL, text: windowText })
   }
-  const block = input.block
   if (block && input.scope !== 'segment') {
-    const headings = headingChain(block)
-    if (headings) sections.push({ label: CONTEXT_LABELS.headings, text: headings })
-    const previous = neighborContext(block, 'previous', input.selection)
-    if (previous) sections.push({ label: CONTEXT_LABELS.previous, text: previous })
-    const next = neighborContext(block, 'next', input.selection)
-    if (next) sections.push({ label: CONTEXT_LABELS.next, text: next })
-    const list = listContext(block)
-    if (list) sections.push({ label: CONTEXT_LABELS.list, text: list })
-    const table = tableContext(block)
-    if (table) sections.push({ label: CONTEXT_LABELS.table, text: table })
+    sections.push(...dialogue, { label: CONTEXT_LABELS.headings, text: headingChain(block) })
+    if (!conversation) {
+      sections.push(
+        { label: CONTEXT_LABELS.previous, text: adjacentText(block, 'previous', input.selection, null) },
+        { label: CONTEXT_LABELS.next, text: adjacentText(block, 'next', input.selection, null) },
+        { label: CONTEXT_LABELS.list, text: listContext(block) },
+        { label: CONTEXT_LABELS.table, text: tableContext(block) },
+      )
+    }
   }
   if (input.scope === 'page') {
     const root = block?.ownerDocument ?? document

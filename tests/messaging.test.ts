@@ -14,6 +14,13 @@ describe('isJobRequest', () => {
     ).toBe(true)
   })
 
+  it('逐段语境必须与原文等长且每项均为字符串', () => {
+    const request = { kind: 'translate', requestId: 'id', segments: ['one', 'two'], sourceLang: 'en', targetLang: 'zh-CN' }
+    expect(isJobRequest({ ...request, segmentContexts: ['first', ''] })).toBe(true)
+    expect(isJobRequest({ ...request, segmentContexts: ['first'] })).toBe(false)
+    expect(isJobRequest({ ...request, segmentContexts: ['first', 2] })).toBe(false)
+  })
+
   it('拒绝未知 kind 与非法 requestId', () => {
     expect(isJobRequest({ kind: 'bogus', requestId: 'req-1' })).toBe(false)
     expect(

@@ -44,12 +44,13 @@ export type TranslateOptions = {
 type TranslateInput = Omit<TranslateRequest, 'onDelta'>
 
 function segmentKeys(input: TranslateInput, engineId: string, revision: string): string[] {
-  return input.segments.map((segment) =>
+  return input.segments.map((segment, index) =>
     makeSegmentCacheKey({
       engineId,
       sourceLang: input.sourceLang,
       targetLang: input.targetLang,
       segment,
+      context: input.segmentContexts?.[index],
       revision,
     }),
   )
@@ -103,6 +104,7 @@ async function repairMarkup(
         sourceLang: input.sourceLang,
         targetLang: input.targetLang,
         context: input.context,
+        segmentContexts: input.segmentContexts?.slice(index, index + 1),
         glossary: input.glossary,
         signal: input.signal,
       })
@@ -179,11 +181,13 @@ async function translateBySegments(
 
   const provider = resolveEngine(engineId, settings)
   const pending = missing.map((index) => input.segments[index] ?? '')
+  const segmentContexts = input.segmentContexts
+  const pendingInput = { ...input, segmentContexts: segmentContexts && missing.map((index) => segmentContexts[index]) }
   const whole = missing.length === input.segments.length
   try {
     const encoded = encodeForProvider(engineId, pending)
     const response = await provider.translate({
-      ...input,
+      ...pendingInput,
       segments: encoded.segments,
       onDelta: whole ? onDelta : undefined,
     })
@@ -194,7 +198,7 @@ async function translateBySegments(
       )
     }
     const decoded = decodeFromProvider(encoded.placeholder, response.segments)
-    const repaired = await repairMarkup(provider, engineId, pending, decoded, input)
+    const repaired = await repairMarkup(provider, engineId, pending, decoded, pendingInput)
     let intact = true
     for (let offset = 0; offset < missing.length; offset += 1) {
       const index = missing[offset] ?? 0
@@ -231,13 +235,15 @@ export async function translateText(
 ): Promise<EngineResult> {
   const started = Date.now()
   const revision = engineRevision(engineId, settings)
-  const context = engineId.startsWith('ai:') ? input.context : undefined
+  if (!engineId.startsWith('ai:')) input = { ...input, context: undefined, segmentContexts: undefined }
+  const { context, segmentContexts } = input
   const batchKey = makeCacheKey({
     engineId,
     sourceLang: input.sourceLang,
     targetLang: input.targetLang,
     segments: input.segments,
     context,
+    segmentContexts,
     revision,
   })
   const cached = await getCached(batchKey)
@@ -248,7 +254,7 @@ export async function translateText(
       (!options?.cacheSegments ||
         segments.every((text, index) => inlineMarkupIntact(input.segments[index] ?? '', text)))
     if (usable) {
-      if (options?.cacheSegments) await storeSegments(input, engineId, revision, segments, cached.engineLabel)
+      if (options?.cacheSegments && !context) await storeSegments(input, engineId, revision, segments, cached.engineLabel)
       return {
         segments,
         engineLabel: cached.engineLabel,

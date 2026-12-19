@@ -12,6 +12,7 @@ export type TranslateJobRequest = {
   sourceLang: string
   targetLang: string
   context?: string
+  segmentContexts?: string[]
   engineId?: string
   engineIds?: string[]
   silent?: boolean
@@ -167,6 +168,8 @@ export function isJobRequest(value: unknown): value is JobRequest {
   if (kind === 'translate') {
     return (
       isStringArray(value.segments) &&
+      (value.segmentContexts === undefined ||
+        (isStringArray(value.segmentContexts) && value.segmentContexts.length === value.segments.length)) &&
       typeof value.sourceLang === 'string' &&
       typeof value.targetLang === 'string'
     )
