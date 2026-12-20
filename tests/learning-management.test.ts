@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { isLearningReply, isLearningRequest } from '../src/core/messaging'
 import { filterCards, initialFilter, type CardFilter } from '../src/learning/filters'
 import {
+  LEARNING_KEY,
+  type ExportPayload,
   bookStats,
   cardDetails,
   changeCards,
@@ -16,7 +18,7 @@ import {
   requestLearning,
   saveCard,
 } from '../src/storage/learning'
-import { clearLocal } from '../src/storage/local'
+import { clearLocal, writeLocal } from '../src/storage/local'
 
 const now = 1800000000000
 const dictionary = {
@@ -65,7 +67,7 @@ describe('卡片查询', () => {
 describe('生词本管理', () => {
   beforeEach(async () => {
     await clearLocal()
-    await importCards(sample)
+    await writeLocal(LEARNING_KEY, { cards: sample })
   })
 
   it('修改答案、标签和笔记时保留词典、来源、排期和其他页面刚写入的进度', async () => {
@@ -123,10 +125,84 @@ describe('生词本管理', () => {
     expect(result.count).toBe(2)
     expect((await loadBook()).cards.map((card) => card.id)).toEqual(['c'])
     await saveCard({ text: 'market', translation: '新译文' })
-    expect(await importCards(result.removed)).toEqual({ added: 1, skipped: 1 })
+    expect(await requestLearning({ action: 'restore', deletion: result })).toMatchObject({ added: 1, skipped: 1 })
     const book = await loadBook()
     expect(book.cards[0]).toEqual(cards[0])
     expect(book.cards[1].translation).toBe('新译文')
+  })
+
+  it('旧卡按新规则同名时，单张和批量撤销均保留原答案、笔记与排期', async () => {
+    await writeLocal(LEARNING_KEY, { cards: [
+      { id: 'a', text: 'bank.', translation: '河岸', note: '自然', dueAt: now, reps: 4 },
+      { id: 'b', text: 'bank', translation: '银行', note: '金融', dueAt: now + 100, reps: 2 },
+    ] })
+    const original = await loadBook()
+    for (const ids of [['a'], ['a', 'b']]) {
+      const deletion = await changeCards(ids, { kind: 'delete' })
+      const result = await requestLearning({ action: 'restore', deletion })
+      expect(result).toMatchObject({ added: ids.length, skipped: 0 })
+      expect(await loadBook()).toEqual(original)
+    }
+    expect((await saveCard({ text: '“bank”', translation: '新答案' })).created).toBe(false)
+  })
+
+  it('完整备份可还原旧库里的同名、重号和缺答案卡，反复导入不重复建卡', async () => {
+    const backup: ExportPayload = JSON.parse(exportBook(normalizeBook({ cards: [
+      { id: 'a', text: 'bank.', translation: '河岸', note: '自然', dueAt: now, reps: 4 },
+      { id: 'b', text: 'bank', translation: '银行', note: '金融', dueAt: now + 100, reps: 2 },
+      { id: 'c', text: 'empty', translation: '' },
+    ] })))
+    backup.cards[2].id = 'a'
+    await clearCards()
+    expect(await importCards(backup)).toEqual({ added: 3, skipped: 0 })
+    expect(await importCards(backup)).toEqual({ added: 0, skipped: 3 })
+    const restored = await loadBook()
+    expect(new Set(restored.cards.map((item) => item.id)).size).toBe(3)
+    for (const [index, card] of restored.cards.entries()) {
+      expect(['a', 'b']).not.toContain(card.id)
+      expect(card).toEqual({ ...backup.cards[index], id: card.id })
+    }
+    await clearCards()
+    expect(await importCards(backup.cards)).toEqual({ added: 1, skipped: 2 })
+  })
+
+  it('另一页删除后导入同编号卡，旧批量请求不能修改或删除新卡', async () => {
+    await changeCards(['a'], { kind: 'delete' })
+    await importCards([{ id: 'a', text: 'river', translation: '河流' }])
+    const before = await loadBook()
+    expect(before.cards[0].id).not.toBe('a')
+    expect((await changeCards(['a'], { kind: 'mastered', value: true })).count).toBe(0)
+    expect((await changeCards(['a'], { kind: 'delete' })).count).toBe(0)
+    expect(await loadBook()).toEqual(before)
+  })
+
+  it('清空后后台拒绝之前的撤销，即使已重新收藏并再次清空', async () => {
+    const deleted = await changeCards(['a'], { kind: 'delete' })
+    await clearCards()
+    const { card } = await saveCard({ text: 'bird', translation: '鸟' })
+    const next = await changeCards([card.id], { kind: 'delete' })
+    await expect(requestLearning({ action: 'restore', deletion: deleted })).rejects.toThrow('已清空')
+    expect((await requestLearning({ action: 'restore', deletion: next })).added).toBe(1)
+    await clearCards()
+    await expect(requestLearning({ action: 'restore', deletion: next })).rejects.toThrow('已清空')
+    expect((await loadBook()).cards).toEqual([])
+  })
+
+  it('无答案旧卡不计入到期或成绩，撤销后仍可编辑，补全时沿用原排期', async () => {
+    await writeLocal(LEARNING_KEY, { cards: [{ id: 'old', text: 'empty', translation: '  ', dueAt: now }] })
+    const book = await loadBook()
+    expect(bookStats(book, now).due).toBe(0)
+    expect(dueCards(book.cards, now)).toEqual([])
+    expect(await gradeCard('old', 'good', now)).toBeNull()
+    const deletion = await changeCards(['old'], { kind: 'delete' })
+    expect((await requestLearning({ action: 'restore', deletion })).added).toBe(1)
+    expect(await loadBook()).toEqual(book)
+    const original = cardDetails(book.cards[0])
+    await editCard('old', original, { ...original, translation: '空的' })
+    const updated = await loadBook()
+    expect(dueCards(updated.cards, now - 1)).toEqual([])
+    expect(dueCards(updated.cards, now)).toHaveLength(1)
+    expect(await gradeCard('old', 'good', now)).toMatchObject({ reps: 1 })
   })
 
   it('后台拒绝无效动作和缺少必要字段的请求及返回', () => {
@@ -138,7 +214,11 @@ describe('生词本管理', () => {
     expect(valid({ action: 'batch', ids: [], change: { kind: 'delete' } })).toBe(false)
     expect(valid({ action: 'batch', ids: ['a'], change: { kind: 'addTag' } })).toBe(false)
     expect(valid({ action: 'batch', ids: ['a'], change: { kind: 'unknown' } })).toBe(false)
-    expect(isLearningReply({ action: 'batch', count: 2, removed: [null] })).toBe(false)
-    expect(isLearningReply({ action: 'batch', count: 2, removed: [] })).toBe(true)
+    const deletion = { removed: [cards[0]], clearId: '', retainedIds: [] }
+    expect(valid({ action: 'restore', deletion })).toBe(true)
+    expect(valid({ action: 'restore', deletion: { ...deletion, clearId: null } })).toBe(false)
+    expect(valid({ action: 'restore', deletion: { ...deletion, retainedIds: [0] } })).toBe(false)
+    expect(isLearningReply({ action: 'batch', count: 1, ...deletion, removed: [null] })).toBe(false)
+    expect(isLearningReply({ action: 'batch', count: 1, ...deletion })).toBe(true)
   })
 })

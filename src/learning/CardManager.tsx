@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { SectionTitle } from '../app/SectionTitle'
 import { langLabel } from '../core/lang'
 import type { CardBatchChange } from '../core/messaging'
-import { isDue, requestLearning, type LearningCard } from '../storage/learning'
+import { isDue, requestLearning, type Deletion, type LearningCard } from '../storage/learning'
 import { CardEditor } from './CardEditor'
 import { CardList } from './CardList'
 import { filterCards, initialFilter, sorts, statuses, type CardFilter } from './filters'
@@ -18,7 +18,7 @@ type Props = {
 
 const PAGE_SIZE = 50
 
-type Feedback = { message: string; removed?: LearningCard[]; error?: boolean }
+type Feedback = { message: string; deletion?: Deletion; error?: boolean }
 
 export function CardManager({ cards, now, hidden, onRefresh, onReview, onExport }: Props) {
   const [filter, setFilter] = useState(initialFilter)
@@ -28,7 +28,7 @@ export function CardManager({ cards, now, hidden, onRefresh, onReview, onExport 
   const [tag, setTag] = useState('')
   const [busy, setBusy] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
-  const removed = feedback?.removed
+  const deletion = feedback?.deletion
   const list = useRef<HTMLElement>(null)
   const languages = useMemo(() => [...new Set(cards.map((card) => card.targetLang))].sort(), [cards])
   const tags = useMemo(() => [...new Set(cards.flatMap((card) => card.tags))].sort(), [cards])
@@ -45,10 +45,14 @@ export function CardManager({ cards, now, hidden, onRefresh, onReview, onExport 
   const disabled = busy || !selected.size
 
   useEffect(() => {
-    if (!feedback || feedback.removed?.length || feedback.error) return
+    if (!feedback || feedback.deletion || feedback.error) return
     const timer = window.setTimeout(() => setFeedback(null), 3500)
     return () => window.clearTimeout(timer)
   }, [feedback])
+
+  useEffect(() => {
+    if (selection && selected.size < selection.size) setSelection(selected)
+  }, [selection, selected])
 
   useEffect(() => {
     if (!cards.length) {
@@ -82,7 +86,7 @@ export function CardManager({ cards, now, hidden, onRefresh, onReview, onExport 
     try {
       const result = await requestLearning({ action: 'batch', ids, change })
       if (result.removed.length) {
-        setFeedback({ message: `已删除 ${result.count} 张卡片`, removed: result.removed })
+        setFeedback({ message: `已删除 ${result.count} 张卡片`, deletion: result })
       } else {
         setFeedback({ message: result.count ? `已更新 ${result.count} 张卡片` : '没有需要修改的卡片' })
       }
@@ -96,14 +100,14 @@ export function CardManager({ cards, now, hidden, onRefresh, onReview, onExport 
     }
   }
 
-  const undo = async (removed: LearningCard[]) => {
+  const undo = async (deletion: Deletion) => {
     setBusy(true)
     try {
-      const { added, skipped } = await requestLearning({ action: 'import', data: removed })
+      const { added, skipped } = await requestLearning({ action: 'restore', deletion })
       setFeedback({ message: `已恢复 ${added} 张卡片${skipped ? `，跳过 ${skipped} 张` : ''}` })
       onRefresh()
-    } catch {
-      setFeedback({ error: true, message: '恢复失败，请重试', removed })
+    } catch (error) {
+      setFeedback({ error: true, message: error instanceof Error ? error.message : '恢复失败，请重试', deletion })
     } finally {
       setBusy(false)
     }
@@ -208,7 +212,7 @@ export function CardManager({ cards, now, hidden, onRefresh, onReview, onExport 
       {feedback && (
         <div role={feedback.error ? 'alert' : 'status'} className={`banner learn-feedback ${feedback.error ? 'error' : 'info'}`}>
           <span>{feedback.message}</span>
-          {removed && <button type="button" className="btn small" disabled={busy} onClick={() => void undo(removed)}>撤销删除</button>}
+          {deletion && <button type="button" className="btn small" disabled={busy} onClick={() => void undo(deletion)}>撤销删除</button>}
           <button type="button" className="btn ghost small" aria-label="关闭提示" onClick={() => setFeedback(null)}>×</button>
         </div>
       )}

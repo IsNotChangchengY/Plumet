@@ -85,7 +85,7 @@ export function CardList({ cards, now = Date.now(), hidden, selected, busy, onTo
                   </svg>
                 </span>
                 <span className="learn-card-text">{card.text}</span>
-                {card.mastered ? <span className="tag ok">已掌握</span> : due ? (
+                {!card.translation ? <span className="tag">待补答案</span> : card.mastered ? <span className="tag ok">已掌握</span> : due ? (
                   <span className="tag brand">待复习</span>
                 ) : <span className="tag">{formatDue(card.dueAt - now)}</span>}
                 {card.tags.slice(0, open ? undefined : 2).map((tag) => (

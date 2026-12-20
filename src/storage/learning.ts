@@ -33,6 +33,7 @@ export type LearningCard = {
 
 export type LearningBook = {
   version: 1
+  clearId?: string
   cards: LearningCard[]
   days: Record<string, number>
   correct: number
@@ -74,6 +75,12 @@ export type SaveCardResult = {
 export type ImportResult = {
   added: number
   skipped: number
+}
+
+export type Deletion = {
+  removed: LearningCard[]
+  clearId: string
+  retainedIds: string[]
 }
 
 export type LearningStats = {
@@ -182,6 +189,7 @@ export function normalizeBook(raw: unknown): LearningBook {
   }
   return {
     version: 1,
+    clearId: text(stored.clearId),
     cards,
     days,
     correct: typeof stored.correct === 'number' && stored.correct > 0 ? Math.floor(stored.correct) : 0,
@@ -335,9 +343,38 @@ export function changeCards(ids: string[], change: CardBatchChange) {
       }
       count += 1
     }
-    if (removed.length) book.cards = book.cards.filter((card) => !selected.has(card.id))
+    const retainedIds: string[] = []
+    if (removed.length) {
+      const keys = new Set(removed.map(cardKey))
+      book.cards = book.cards.filter((card) => !selected.has(card.id))
+      for (const card of book.cards) {
+        if (keys.has(cardKey(card))) retainedIds.push(card.id)
+      }
+    }
     if (count) await writeLocal(LEARNING_KEY, book)
-    return { count, removed }
+    return { count, removed, clearId: book.clearId ?? '', retainedIds }
+  })
+}
+
+export function restoreCards(deletion: Deletion): Promise<ImportResult> {
+  return enqueue(async () => {
+    const book = await loadBook()
+    if (deletion.clearId !== (book.clearId ?? '')) throw new Error('生词本已清空，无法撤销之前的删除')
+    const retained = new Set(deletion.retainedIds)
+    const conflicts = new Set(book.cards.filter((card) => !retained.has(card.id)).map(cardKey))
+    const ids = new Set(book.cards.map((card) => card.id))
+    const restored: LearningCard[] = []
+    for (const item of deletion.removed) {
+      const card = normalizeCard(item)
+      if (!card || ids.has(card.id) || conflicts.has(cardKey(card))) continue
+      ids.add(card.id)
+      restored.push(card)
+    }
+    if (restored.length) {
+      book.cards = restored.concat(book.cards)
+      await writeLocal(LEARNING_KEY, book)
+    }
+    return { added: restored.length, skipped: deletion.removed.length - restored.length }
   })
 }
 
@@ -346,7 +383,7 @@ export async function removeCard(id: string): Promise<void> {
 }
 
 export function clearCards(): Promise<void> {
-  return enqueue(() => writeLocal(LEARNING_KEY, emptyBook()))
+  return enqueue(() => writeLocal(LEARNING_KEY, { ...emptyBook(), clearId: newId() }))
 }
 
 export function gradeCard(
@@ -373,7 +410,7 @@ export function gradeCard(
 }
 
 export function isDue(card: LearningCard, now: number): boolean {
-  return !card.mastered && card.dueAt <= now
+  return Boolean(card.translation.trim()) && !card.mastered && card.dueAt <= now
 }
 
 export function dueCards(cards: LearningCard[], now = Date.now(), limit = REVIEW_LIMIT): LearningCard[] {
@@ -421,25 +458,30 @@ export function exportBook(book: LearningBook, now = Date.now()): string {
 }
 
 export async function importCards(raw: unknown): Promise<ImportResult> {
-  const list = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === 'object' && Array.isArray((raw as { cards?: unknown }).cards)
-      ? ((raw as { cards: unknown[] }).cards)
-      : null
+  const payload = raw && typeof raw === 'object' ? raw as Partial<ExportPayload> : null
+  const list: unknown[] | null = Array.isArray(raw) ? raw : Array.isArray(payload?.cards) ? payload.cards : null
   if (!list) throw new Error('文件里没有 cards 数组')
+  const backup = payload?.version === 1 && Number.isFinite(payload.exportedAt)
   return enqueue(async () => {
     const book = await loadBook()
     const seen = new Set(book.cards.map(cardKey))
-    const ids = new Set(book.cards.map((card) => card.id))
+    const snapshots = new Set<string>()
     const added: LearningCard[] = []
     for (const item of list) {
       const card = normalizeCard(item)
-      if (!card?.translation) continue
+      if (!card) continue
       const key = cardKey(card)
       if (seen.has(key)) continue
-      seen.add(key)
-      while (ids.has(card.id)) card.id = newId()
-      ids.add(card.id)
+      const source = item as Partial<LearningCard>
+      if (backup && text(source.id).trim() && Number.isFinite(source.createdAt)) {
+        const snapshot = JSON.stringify([card.id, card.targetLang, card.text])
+        if (snapshots.has(snapshot)) continue
+        snapshots.add(snapshot)
+      } else {
+        if (!card.translation) continue
+        seen.add(key)
+      }
+      card.id = newId()
       added.push(card)
     }
     if (added.length) {
@@ -462,6 +504,8 @@ export async function executeLearning(command: LearningCommand): Promise<Learnin
       return { action }
     case 'batch':
       return { action, ...await changeCards(command.ids, command.change) }
+    case 'restore':
+      return { action, ...await restoreCards(command.deletion) }
     case 'remove':
       await removeCard(command.id)
       return { action }

@@ -128,9 +128,10 @@ describe('卡片存储', () => {
 
   it('写入失败不阻塞后续导入、删除、清空和收藏', async () => {
     await expect(saveCard({ text: '', translation: '' })).rejects.toThrow()
+    const { card } = await saveCard({ text: 'old', translation: '旧' })
     await Promise.all([
       importCards([{ id: 'a', text: 'first', translation: '第一' }]),
-      removeCard('a'),
+      removeCard(card.id),
       saveCard({ text: 'second', translation: '第二' }),
       clearCards(),
       saveCard({ text: 'last', translation: '最后' }),
@@ -340,7 +341,7 @@ describe('导入导出', () => {
   })
 
   it('旧库缺少编号或重号时，多次读取仍能按显示的编号操作', async () => {
-    await writeLocal(LEARNING_KEY, { cards: [baseCard(), baseCard({ text: 'fly' }), { text: 'spring' }] })
+    await writeLocal(LEARNING_KEY, { cards: [baseCard(), baseCard({ text: 'fly' }), { text: 'spring', translation: '春天' }] })
     const { cards } = await loadBook()
     expect(new Set(cards.map((card) => card.id)).size).toBe(3)
     expect(await gradeCard(cards[2].id, 'good', NOW, cards[2].dueAt)).toMatchObject({ reps: 1 })

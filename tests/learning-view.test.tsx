@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CardList } from '../src/learning/CardList'
 import { ReviewSession } from '../src/learning/ReviewSession'
-import { LEARNING_KEY, cardDetails, editCard, loadBook, saveCard, type LearningCard } from '../src/storage/learning'
+import { LEARNING_KEY, cardDetails, clearCards, editCard, loadBook, saveCard, type LearningCard } from '../src/storage/learning'
 import { clearLocal, writeLocal } from '../src/storage/local'
 import App from '../src/learning/App'
 
@@ -225,6 +225,45 @@ describe('生词本管理界面', () => {
     await clickButton('.learn-toolbar .danger')
     expect(container?.textContent).not.toContain('撤销删除')
     expect((await loadBook()).cards).toHaveLength(0)
+  })
+
+  it('另一页明确清空后，回到本页不会保留旧的撤销入口', async () => {
+    await writeLocal(LEARNING_KEY, { cards: [card, { ...wordCard, text: 'other' }] })
+    await renderApp()
+    await clickButton('.learn-card-actions button:last-child')
+    expect(container?.textContent).toContain('撤销删除')
+    await clearCards()
+    await saveCard({ text: 'spring', translation: '春天' })
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(container?.textContent).toContain('spring')
+    expect(container?.textContent).not.toContain('撤销删除')
+  })
+
+  it('另一页删除已选卡后，旧编号重现也不会继承勾选，剩余选择保持', async () => {
+    const other = { ...wordCard, text: 'other' }
+    await writeLocal(LEARNING_KEY, { cards: [card, other] })
+    await renderApp()
+    await clickButton('.learn-manager [aria-pressed]')
+    await clickButton('.learn-batch input[type=checkbox]')
+    const sync = async (cards: LearningCard[]) => {
+      await writeLocal(LEARNING_KEY, { cards })
+      await act(async () => { window.dispatchEvent(new Event('focus')) })
+    }
+    await sync([other])
+    expect(container?.textContent).toContain('已选 1 张')
+    await sync([{ ...card, text: 'replacement' }, other])
+    expect(container?.textContent).toContain('已选 1 张')
+    expect(container?.querySelector('.learn-card.checked .learn-card-text')?.textContent).toBe('other')
+  })
+
+  it('未补答案的旧卡能编辑，不显示到期倒计时，也不启用复习', async () => {
+    await writeLocal(LEARNING_KEY, { cards: [{ ...card, translation: '' }] })
+    await renderApp()
+    expect(container?.querySelector('.learn-card .tag')?.textContent).toBe('待补答案')
+    expect(container?.querySelector('.learn-card-actions')?.textContent).toContain('编辑')
+    expect(container?.querySelector<HTMLButtonElement>('.learn-toolbar .primary')?.disabled).toBe(true)
+    await selectFilter('学习状态', 'due')
+    expect(container?.querySelector('.learn-card')).toBeNull()
   })
 
   it('其他页面在复习时改写答案，旧答案的评分不写入新卡片', async () => {

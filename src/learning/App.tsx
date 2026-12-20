@@ -26,7 +26,6 @@ export default function App() {
   const revision = useRef(0)
   const [session, setSession] = useState<LearningCard[] | null>(null)
   const [notice, setNotice] = useState('')
-  const [managerKey, setManagerKey] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const refresh = useCallback(async () => {
@@ -71,8 +70,8 @@ export default function App() {
     if (!book || session) return
     const midnight = new Date(now).setHours(24, 0, 0, 0)
     let next = midnight
-    for (const { dueAt, mastered } of book.cards) {
-      if (!mastered && dueAt > now) next = Math.min(next, dueAt, now + 60000)
+    for (const { dueAt, mastered, translation } of book.cards) {
+      if (translation && !mastered && dueAt > now) next = Math.min(next, dueAt, now + 60000)
     }
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, next - Date.now()))
     return () => window.clearTimeout(timer)
@@ -137,7 +136,6 @@ export default function App() {
     if (!window.confirm('清空生词本？卡片与复习记录会一起删除，且不能撤销。')) return
     try {
       await requestLearning({ action: 'clear' })
-      setManagerKey((key) => key + 1)
       if (await refresh()) setNotice('生词本已清空')
     } catch {
       setNotice('清空失败，请重试')
@@ -236,7 +234,7 @@ export default function App() {
         </>
       )}
       <CardManager
-        key={managerKey}
+        key={book.clearId}
         cards={book.cards}
         now={now}
         hidden={Boolean(session)}

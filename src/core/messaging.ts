@@ -2,7 +2,7 @@ import type { ErrorCode } from './errors'
 import type { DictionaryEntry } from './dictionary/types'
 import type { IssueCategory, IssueSeverity } from './check'
 import type { AiProviderConfig, MtServiceConfig, MtServiceId, PageMode } from '../storage/settings'
-import type { CardDetails, CardGrade, ImportResult, LearningCard, NewCardInput } from '../storage/learning'
+import type { CardDetails, CardGrade, Deletion, ImportResult, LearningCard, NewCardInput } from '../storage/learning'
 
 export const YUYI_PORT = 'yuyi'
 
@@ -203,6 +203,7 @@ export type LearningCommand =
   | { action: 'save'; input: NewCardInput }
   | { action: 'edit'; id: string; original: CardDetails; changes: CardDetails }
   | { action: 'batch'; ids: string[]; change: CardBatchChange }
+  | { action: 'restore'; deletion: Deletion }
   | { action: 'grade'; id: string; dueAt: number; grade: CardGrade; expected?: Pick<LearningCard, 'text' | 'translation'> }
   | { action: 'remove'; id: string }
   | { action: 'clear' }
@@ -213,7 +214,8 @@ export type LearningRequest = { type: 'yuyi:learning'; command: LearningCommand 
 export type LearningResult =
   | { action: 'save'; created: boolean }
   | { action: 'edit' }
-  | { action: 'batch'; count: number; removed: LearningCard[] }
+  | ({ action: 'batch'; count: number } & Deletion)
+  | ({ action: 'restore' } & ImportResult)
   | { action: 'grade'; graded: boolean }
   | { action: 'remove' }
   | { action: 'clear' }
@@ -233,6 +235,12 @@ function isBatchChange(value: unknown): value is CardBatchChange {
   return (value.kind === 'addTag' || value.kind === 'removeTag') && isNonEmptyString(value.tag)
 }
 
+function isDeletion(value: unknown): value is Deletion {
+  return isRecord(value) && typeof value.clearId === 'string' && isStringArray(value.retainedIds) &&
+    Array.isArray(value.removed) && value.removed.every((card) =>
+      isRecord(card) && isNonEmptyString(card.id) && isNonEmptyString(card.text) && typeof card.translation === 'string')
+}
+
 export function isLearningRequest(value: unknown): value is LearningRequest {
   if (!isRecord(value) || value.type !== 'yuyi:learning' || !isRecord(value.command)) return false
   const command = value.command
@@ -242,6 +250,8 @@ export function isLearningRequest(value: unknown): value is LearningRequest {
     case 'batch':
       return isStringArray(command.ids) && command.ids.length > 0 && command.ids.every(isNonEmptyString) &&
         isBatchChange(command.change)
+    case 'restore':
+      return isDeletion(command.deletion) && command.deletion.removed.length > 0
     case 'save': {
       const input = command.input
       return isRecord(input) && isNonEmptyString(input.text) && typeof input.translation === 'string' &&
@@ -268,10 +278,10 @@ export function isLearningReply(value: unknown): value is LearningReply {
   if (!isRecord(value)) return false
   switch (value.action) {
     case 'save': return typeof value.created === 'boolean'
-    case 'batch': return Number.isSafeInteger(value.count) && Array.isArray(value.removed) &&
-      value.removed.every((card) => isRecord(card) && isNonEmptyString(card.id) && typeof card.text === 'string')
+    case 'batch': return Number.isSafeInteger(value.count) && isDeletion(value)
     case 'edit': return true
     case 'grade': return typeof value.graded === 'boolean'
+    case 'restore':
     case 'import': return Number.isSafeInteger(value.added) && Number.isSafeInteger(value.skipped)
     case 'remove':
     case 'clear': return true
