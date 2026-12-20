@@ -15,7 +15,8 @@ import { ext } from '../core/webext'
 import { loadSettings } from '../storage/settings'
 import { applyTheme } from '../ui/apply-theme'
 import { SectionTitle } from '../app/SectionTitle'
-import { CardList } from './CardList'
+import { CardManager } from './CardManager'
+import { filterCards, type CardFilter } from './filters'
 import { ReviewSession } from './ReviewSession'
 import './learning.css'
 
@@ -25,6 +26,7 @@ export default function App() {
   const revision = useRef(0)
   const [session, setSession] = useState<LearningCard[] | null>(null)
   const [notice, setNotice] = useState('')
+  const [managerKey, setManagerKey] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const refresh = useCallback(async () => {
@@ -69,8 +71,8 @@ export default function App() {
     if (!book || session) return
     const midnight = new Date(now).setHours(24, 0, 0, 0)
     let next = midnight
-    for (const { dueAt } of book.cards) {
-      if (dueAt > now) next = Math.min(next, dueAt, now + 60000)
+    for (const { dueAt, mastered } of book.cards) {
+      if (!mastered && dueAt > now) next = Math.min(next, dueAt, now + 60000)
     }
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(1, next - Date.now()))
     return () => window.clearTimeout(timer)
@@ -78,10 +80,11 @@ export default function App() {
 
   const stats = useMemo(() => (book ? bookStats(book, now) : null), [book, now])
 
-  const startReview = async () => {
+  const startReview = async (filter?: CardFilter) => {
     const latest = await refresh()
     if (!latest) return
-    const cards = dueCards(latest.cards)
+    const at = Date.now()
+    const cards = dueCards(filter ? filterCards(latest.cards, filter, at) : latest.cards, at)
     if (cards.length === 0) {
       setNotice('没有到期的卡片')
       return
@@ -91,24 +94,21 @@ export default function App() {
   }
 
   const handleGrade = async (card: LearningCard, grade: CardGrade) => {
-    const result = await requestLearning({ action: 'grade', id: card.id, dueAt: card.dueAt, grade })
-    if (!result.graded) setNotice('这张卡片已经复习过或已被删除，已跳过')
+    const { id, dueAt, text, translation } = card
+    const result = await requestLearning({ action: 'grade', id, dueAt, grade, expected: { text, translation } })
+    if (!result.graded) setNotice('这张卡片已更新或已删除，本轮已跳过')
     return result.graded
   }
 
-  const handleRemove = async (id: string) => {
-    try {
-      await requestLearning({ action: 'remove', id })
-      await refresh()
-    } catch {
-      setNotice('删除失败，请重试')
-    }
-  }
-
-  const handleExport = async () => {
+  const handleExport = async (ids?: Set<string>) => {
     const latest = await refresh()
     if (!latest) return
-    const blob = new Blob([exportBook(latest)], { type: 'application/json' })
+    const cards = ids ? latest.cards.filter((card) => ids.has(card.id)) : latest.cards
+    if (!cards.length) {
+      setNotice('没有可导出的卡片')
+      return
+    }
+    const blob = new Blob([exportBook({ ...latest, cards })], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -117,7 +117,7 @@ export default function App() {
     link.click()
     link.remove()
     URL.revokeObjectURL(url)
-    setNotice('卡片已导出为 JSON 文件')
+    setNotice(`已导出 ${cards.length} 张卡片，包含来源、笔记和复习进度`)
   }
 
   const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -137,6 +137,7 @@ export default function App() {
     if (!window.confirm('清空生词本？卡片与复习记录会一起删除，且不能撤销。')) return
     try {
       await requestLearning({ action: 'clear' })
+      setManagerKey((key) => key + 1)
       if (await refresh()) setNotice('生词本已清空')
     } catch {
       setNotice('清空失败，请重试')
@@ -158,7 +159,7 @@ export default function App() {
         <div className="stack" style={{ gap: 4 }}>
           <h1 className="page-title">羽译 · 生词本</h1>
           <p className="page-subtitle">
-            划词或翻译时点「收藏」，单词连同音标、释义、词形与例句一起进这里。
+            划词或翻译时点「收藏」，在这里整理卡片、记录笔记和复习。
           </p>
         </div>
       </header>
@@ -210,12 +211,12 @@ export default function App() {
           </section>
 
           <div className="row wrap learn-toolbar">
-            <button type="button" className="btn primary" onClick={startReview} disabled={stats.due === 0}>
+            <button type="button" className="btn primary" onClick={() => void startReview()} disabled={stats.due === 0}>
               开始复习
               {stats.due > 0 ? `（${Math.min(stats.due, REVIEW_LIMIT)} 张）` : ''}
             </button>
             <span className="spacer" />
-            <button type="button" className="btn" onClick={handleExport} disabled={stats.total === 0}>
+            <button type="button" className="btn" onClick={() => void handleExport()} disabled={stats.total === 0}>
               导出 JSON
             </button>
             <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
@@ -232,13 +233,17 @@ export default function App() {
               onChange={(event) => void handleImport(event)}
             />
           </div>
-
-          <section className="card section">
-            <SectionTitle icon="book">卡片（{stats.total}）</SectionTitle>
-            <CardList now={now} cards={book.cards} onRemove={(id) => void handleRemove(id)} />
-          </section>
         </>
       )}
+      <CardManager
+        key={managerKey}
+        cards={book.cards}
+        now={now}
+        hidden={Boolean(session)}
+        onRefresh={() => void refresh()}
+        onReview={(filter) => void startReview(filter)}
+        onExport={(ids) => void handleExport(ids)}
+      />
     </div>
   )
 }

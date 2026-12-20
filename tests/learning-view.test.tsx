@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CardList } from '../src/learning/CardList'
 import { ReviewSession } from '../src/learning/ReviewSession'
-import { LEARNING_KEY, loadBook, saveCard, type LearningCard } from '../src/storage/learning'
+import { LEARNING_KEY, cardDetails, editCard, loadBook, saveCard, type LearningCard } from '../src/storage/learning'
 import { clearLocal, writeLocal } from '../src/storage/local'
 import App from '../src/learning/App'
 
@@ -158,10 +158,87 @@ async function renderApp() {
 }
 
 async function clickButton(selector: string) {
-  const button = container?.querySelector<HTMLButtonElement>(selector)
+  const button = container?.querySelector<HTMLElement>(selector)
   if (!button) throw new Error(selector)
   await act(async () => button.click())
 }
+
+async function selectFilter(name: string, value: string) {
+  const select = container?.querySelector<HTMLSelectElement>(`select[aria-label="${name}"]`)
+  if (!select) throw new Error(name)
+  await act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+describe('生词本管理界面', () => {
+  it('跨页全选仅覆盖筛选结果，换条件清空选择，批量掌握只暂停匹配的卡片', async () => {
+    const cards = Array.from({ length: 51 }, (_, i) => ({ ...card, id: String(i), text: `word ${i}`, tags: ['阅读'] }))
+    await writeLocal(LEARNING_KEY, { cards: [...cards, card] })
+    await renderApp()
+    await clickButton('.learn-manager [aria-pressed]')
+    await clickButton('.learn-batch input[type=checkbox]')
+    expect(container?.textContent).toContain('已选 52 张')
+    await selectFilter('按标签筛选', '阅读')
+    expect(container?.textContent).toContain('已选 0 张')
+    expect(container?.querySelectorAll('.learn-card')).toHaveLength(50)
+    await clickButton('.learn-batch input[type=checkbox]')
+    await clickButton('.learn-pages button:last-child')
+    expect(container?.querySelectorAll('.learn-card.checked')).toHaveLength(1)
+    expect(container?.textContent).toContain('已选 51 张')
+    await clickButton('.learn-batch button')
+    const book = await loadBook()
+    expect(book.cards.filter((item) => !item.mastered).map((item) => item.id)).toEqual([card.id])
+    expect(container?.querySelectorAll('.learn-stat-value')[1]?.textContent).toBe('1')
+  })
+
+  it('编辑后的答案和笔记与词典共存，筛选复习中翻面才可见，返回时保留筛选', async () => {
+    const edited = { ...wordCard, tags: ['阅读'], translation: '自定义答案', note: '个人提示' }
+    await writeLocal(LEARNING_KEY, { cards: [edited, { ...card, text: 'other' }] })
+    await renderApp()
+    await selectFilter('按标签筛选', '阅读')
+    expandFirst()
+    expect(container?.querySelector('.learn-card-trans')?.textContent).toContain('自定义答案')
+    expect(container?.querySelector('.learn-dict')?.textContent).toContain('意外的幸运')
+    await clickButton('.learn-review-filter')
+    expect(container?.textContent).toContain('第 1/1 张')
+    expect(container?.textContent).not.toContain('个人提示')
+    await clickButton('.review-stage .primary')
+    expect(container?.querySelector('.review-answer')?.textContent).toContain('个人提示')
+    await clickButton('.review-stage .ghost')
+    expect(container?.querySelectorAll('.learn-card')).toHaveLength(1)
+    expect(container?.querySelector('.learn-note')?.textContent).toContain('个人提示')
+  })
+
+  it('删除最后一张卡后可撤销，明确清空时同时关闭之前的撤销入口', async () => {
+    vi.stubGlobal('confirm', () => true)
+    await writeLocal(LEARNING_KEY, { cards: [card] })
+    await renderApp()
+    await clickButton('.learn-card-actions button:last-child')
+    expect(container?.textContent).toContain('还没有收藏')
+    await clickButton('.learn-feedback button')
+    expect((await loadBook()).cards[0].id).toBe(card.id)
+    await saveCard({ text: 'other', translation: '其他' })
+    await clickButton('.learn-card-actions button:last-child')
+    expect(container?.textContent).toContain('撤销删除')
+    await clickButton('.learn-toolbar .danger')
+    expect(container?.textContent).not.toContain('撤销删除')
+    expect((await loadBook()).cards).toHaveLength(0)
+  })
+
+  it('其他页面在复习时改写答案，旧答案的评分不写入新卡片', async () => {
+    await writeLocal(LEARNING_KEY, { cards: [card] })
+    await renderApp()
+    await clickButton('.learn-toolbar .primary')
+    await clickButton('.review-stage .primary')
+    const original = cardDetails(card)
+    await editCard(card.id, original, { ...original, translation: '新答案' })
+    await clickButton('.review-grade.primary')
+    expect(container?.textContent).toContain('跳过 1 张')
+    expect((await loadBook()).days).toEqual({})
+  })
+})
 
 describe('生词本跨页与到期状态', () => {
   it('忘记后显示分钟，到期时列表、统计和按钮同时更新，累计复习次数不归零', async () => {
@@ -232,7 +309,11 @@ describe('生词本跨页与到期状态', () => {
     expect(container?.textContent).toContain('意外的幸运')
     await clickButton('.review-grade.primary')
     expect(sendMessage).toHaveBeenCalledWith({
-      type: 'yuyi:learning', command: { action: 'grade', id: card.id, dueAt: card.dueAt, grade: 'good' },
+      type: 'yuyi:learning',
+      command: {
+        action: 'grade', id: card.id, dueAt: card.dueAt, grade: 'good',
+        expected: { text: card.text, translation: card.translation },
+      },
     })
     expect(container?.textContent).toContain('跳过 1 张')
     expect(container?.textContent).toContain('已复习 0 张')

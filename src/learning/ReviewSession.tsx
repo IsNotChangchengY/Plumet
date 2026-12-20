@@ -83,7 +83,10 @@ export function ReviewSession({ cards, onGrade, onExit }: Props) {
       </div>
 
       {revealed ? (
-        <div className="review-answer">{card.translation || '（这张卡片没有译文）'}</div>
+        <div className="review-answer">
+          {card.translation || '（这张卡片没有译文）'}
+          {card.note && <div className="learn-note"><strong>个人笔记</strong>{card.note}</div>}
+        </div>
       ) : null}
 
       {error ? <div className="banner error" role="alert">{error}</div> : null}

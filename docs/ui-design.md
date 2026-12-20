@@ -137,8 +137,10 @@
 
 - **骨架**：沿用设置页 `.container`（`max-width: 880px`）、`.opts-head`、`.card` + `.section`；页头只放标题与副标题，右侧不放状态胶囊。
 - **统计与工具条**：`.learn-stats` 四列 `.learn-stat`（`--surface-2` 底、`--radius-md`）放大号粗体等宽数字 + 弱化说明，≤720px 降两列。主操作「开始复习」（`.btn.primary`，带「（N 张）」）靠左，导出 / 导入 JSON 与清空（`.btn.danger` + `confirm`）靠右。
-- **卡片列表**：`.learn-card` 默认收起，标题行是整行按钮 `.learn-card-toggle`（箭头 + 原文 + 到期标签，右侧删除），展开后才渲染正文与元信息。有快照时用 `.learn-dict` 富词条（可点发声音标、带词性释义、英英/词形/例句/词组小标签），否则回退纯译文；元信息含来源链接、日期、语言对、复习与忘记次数；到期 `.tag.brand`「待复习」，其余显示距到期的分钟、小时或天数。统计中的记住率标明为自评。卡片详情显示累计复习次数，旧卡无法推算时显示连续记住次数。
-- **复习台 `.review-stage`**：进度行（`第 i/N 张` +「结束复习」）→ 进度轨 → 原文卡（`--surface-2` 底、大号粗体）→「显示答案」→ 答案块（大号字、`--dur-base` 淡入）→ 四档 `.review-grade`（档位名 + 短提示；「记得」用 `.btn.primary`），窄屏两列。完成态 `.review-done` 居中：`--ok-soft` 圆勾 + 本轮统计（跳过的卡单独计数）+「返回列表」；评分失败时保留答案并在评分按钮前显示可重试提示。空态复用 `.empty` / `.re-*`。
+- **检索**　`.learn-filters` 放关键词、状态、目标语言、标签和排序。窄屏搜索独占一行，其余控件分两列。标题显示匹配数和总数，每页 50 张。筛选后提供重置和复习匹配到期卡的入口，顶部工具条始终面向整本。
+- **卡片列表**　`.learn-card-toggle` 展示原文、到期或已掌握状态、标签和笔记标识，编辑、删除按钮独立。展开后显示自定义复习答案、笔记、原词典条目与来源。词典保留发音、释义、英英、词形、例句和词组。元信息含日期、语言对、累计复习与遗忘次数，旧卡无法推算时显示连续记住次数。
+- **编辑与批量管理**　`.learn-editor` 使用原生对话框，失败时保留输入。批量模式以复选框替换单卡操作，`.learn-batch` 显示跨页全选、勾选数量和操作按钮，窄屏解除吸顶。批量删除需确认，单张与批量删除可在底部提示中撤销。
+- **复习台 `.review-stage`**：进度行（`第 i/N 张` +「结束复习」）→ 进度轨 → 原文卡（`--surface-2` 底、大号粗体）→「显示答案」→ 答案块（含个人笔记，大号字、`--dur-base` 淡入）→ 四档 `.review-grade`（档位名 + 短提示；「记得」用 `.btn.primary`），窄屏两列。完成态 `.review-done` 居中：`--ok-soft` 圆勾 + 本轮统计（跳过的卡单独计数）+「返回列表」；评分失败时保留答案并在评分按钮前显示可重试提示。空态复用 `.empty` / `.re-*`。
 ## 8. 主题与深浅色
 
 | 运行环境 | 主题来源 | 实现 |
@@ -151,7 +153,7 @@
 
 ## 9. 代码映射
 
-入口：`src/ui/theme.css`（变量与通用组件）、`src/popup/popup.css` 与 `src/popup/App.tsx`（弹窗）；弹窗组件 `src/app/`（`TranslatePanel.tsx`、`LangBar.tsx`、`EnginePicker.tsx`、`SectionTitle.tsx`、`DictCard.tsx`）。设置 `src/options/`（`App.tsx`、`EnginesSection.tsx`、`ServicesSection.tsx`、`DictSection.tsx`、`ShortcutSection.tsx`、`test.ts`），生词本 `src/learning/`（`App.tsx`、`CardList.tsx`、`CardDictionary.tsx`、`ReviewSession.tsx`、`learning.css`）。页面内 UI 在 `src/content/`：`bubble.ts`、`selection.ts`、`page/pill.ts`、`theme.ts`，图标 `assets/icon-master.svg`。词典解析 `src/core/dictionary/`、`src/core/providers/dict/{services,youdao,freedict}.ts`。对照板与截图 `AGENTS/ui-design/`（不提交）。
+入口：`src/ui/theme.css`（变量与通用组件）、`src/popup/popup.css` 与 `src/popup/App.tsx`（弹窗）；弹窗组件 `src/app/`（`TranslatePanel.tsx`、`LangBar.tsx`、`EnginePicker.tsx`、`SectionTitle.tsx`、`DictCard.tsx`）。设置 `src/options/`（`App.tsx`、`EnginesSection.tsx`、`ServicesSection.tsx`、`DictSection.tsx`、`ShortcutSection.tsx`、`test.ts`），生词本 `src/learning/`（`App.tsx`、`CardManager.tsx`、`CardEditor.tsx`、`CardList.tsx`、`CardDictionary.tsx`、`ReviewSession.tsx`、`learning.css`）。页面内 UI 在 `src/content/`：`bubble.ts`、`selection.ts`、`page/pill.ts`、`theme.ts`，图标 `assets/icon-master.svg`。词典解析 `src/core/dictionary/`、`src/core/providers/dict/{services,youdao,freedict}.ts`。对照板与截图 `AGENTS/ui-design/`（不提交）。
 ## 10. 一致性验收清单
 
 1. 浅色与深色都检查弹窗、设置页、气泡、状态条；**展开原生下拉列表**确认弹层与文字对比。
@@ -166,5 +168,5 @@
 ## 11. 已知取舍
 
 - 音标与词性来自词典接口而非 AI；Free Dictionary 缺中文释义与词形变化，不支持项置灰；词典关闭或未收录时退回「原文 + 译文」。
-- 生词本保留 `tags`，但 v1 不做标签筛选，也不暴露 ease / interval；每次复习最多 20 张，中途不重排。
+- 生词本允许按多个标签分组，单次筛选选择一个标签。界面隐藏 ease / interval，每轮复习最多 20 张，中途不重排。
 - 全站无衬线（本机仅 SimSun 可用作衬线，不受影响）；`src/ui/theme.css` 是变量唯一真源，`src/content/theme.ts` 是 Shadow DOM 的有意镜像。

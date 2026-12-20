@@ -1,10 +1,17 @@
 import { useState } from 'react'
-import type { LearningCard } from '../storage/learning'
+import { isDue, type LearningCard } from '../storage/learning'
+import { entryText } from '../core/dictionary/format'
+import { langLabel } from '../core/lang'
 import { CardDictionary } from './CardDictionary'
 
 type Props = {
   cards: LearningCard[]
   now?: number
+  hidden?: boolean
+  selected?: Set<string> | null
+  busy?: boolean
+  onToggle?: (id: string) => void
+  onEdit?: (card: LearningCard) => void
   onRemove: (id: string) => void
 }
 
@@ -28,9 +35,16 @@ function formatDue(remaining: number): string {
   return `${Math.ceil(hours / 24)} 天后`
 }
 
-export function CardList({ cards, now = Date.now(), onRemove }: Props) {
+function hasSeparateAnswer({ dictionary, translation }: LearningCard): boolean {
+  if (!dictionary) return Boolean(translation)
+  const meanings = dictionary.translations.length ? dictionary.translations : dictionary.definitions
+  return translation !== entryText(dictionary) && translation !== meanings.map((item) => item.text).join('\n')
+}
+
+export function CardList({ cards, now = Date.now(), hidden, selected, busy, onToggle, onEdit, onRemove }: Props) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
 
+  if (hidden) return null
   if (cards.length === 0) {
     return (
       <div className="empty">
@@ -50,11 +64,15 @@ export function CardList({ cards, now = Date.now(), onRemove }: Props) {
   return (
     <div className="learn-list">
       {cards.map((card) => {
-        const due = card.dueAt <= now
+        const due = isDue(card, now)
         const open = expanded[card.id] === true
         return (
-          <article key={card.id} className={`learn-card${open ? ' open' : ''}`}>
+          <article key={card.id} className={`learn-card${open ? ' open' : ''}${selected?.has(card.id) ? ' checked' : ''}`}>
             <div className="learn-card-head">
+              {selected && (
+                <input type="checkbox" aria-label={`选择 ${card.text}`} checked={selected.has(card.id)}
+                  disabled={busy} onChange={() => onToggle?.(card.id)} />
+              )}
               <button
                 type="button"
                 className="learn-card-toggle"
@@ -67,19 +85,41 @@ export function CardList({ cards, now = Date.now(), onRemove }: Props) {
                   </svg>
                 </span>
                 <span className="learn-card-text">{card.text}</span>
-                {due ? <span className="tag brand">待复习</span> : <span className="tag">{formatDue(card.dueAt - now)}</span>}
+                {card.mastered ? <span className="tag ok">已掌握</span> : due ? (
+                  <span className="tag brand">待复习</span>
+                ) : <span className="tag">{formatDue(card.dueAt - now)}</span>}
+                {card.tags.slice(0, open ? undefined : 2).map((tag) => (
+                  <span key={tag} className="tag learn-tag" title={tag}>{tag}</span>
+                ))}
+                {!open && card.tags.length > 2 ? <span className="hint">+{card.tags.length - 2}</span> : null}
+                {card.note && !open ? <span className="learn-note-flag">笔记</span> : null}
               </button>
-              <button type="button" className="btn ghost small" onClick={() => onRemove(card.id)}>
-                删除
-              </button>
+              {!selected && (
+                <div className="row learn-card-actions">
+                  {onEdit && <button type="button" className="btn ghost small" disabled={busy} onClick={() => onEdit(card)}>编辑</button>}
+                  <button type="button" className="btn ghost small" disabled={busy} onClick={() => onRemove(card.id)}>
+                    删除
+                  </button>
+                </div>
+              )}
             </div>
             {open ? (
               <>
-                {card.dictionary ? (
-                  <CardDictionary entry={card.dictionary} />
-                ) : card.translation ? (
-                  <p className="learn-card-trans">{card.translation}</p>
+                {hasSeparateAnswer(card) ? (
+                  <div className="learn-card-trans">
+                    {card.dictionary && <span className="learn-dict-label">复习答案</span>}
+                    {card.translation}
+                  </div>
                 ) : null}
+                {card.note && <div className="learn-note"><strong>个人笔记</strong>{card.note}</div>}
+                {card.dictionary && (
+                  <>
+                    {card.dictionary.word && card.dictionary.word !== card.text && (
+                      <span className="learn-dict-label">原词典条目 · {card.dictionary.word}</span>
+                    )}
+                    <CardDictionary entry={card.dictionary} />
+                  </>
+                )}
                 <div className="learn-meta">
                   {card.sourceUrl ? (
                     <a className="learn-source" href={card.sourceUrl} target="_blank" rel="noreferrer">
@@ -90,7 +130,7 @@ export function CardList({ cards, now = Date.now(), onRemove }: Props) {
                   )}
                   {card.createdAt > 0 ? <span>{formatDate(card.createdAt)}</span> : null}
                   <span>
-                    {card.sourceLang} → {card.targetLang}
+                    {langLabel(card.sourceLang)} → {langLabel(card.targetLang)}
                   </span>
                   <span>
                     {card.reviewCount === undefined ? `连续记住 ${card.reps} 次` : `已复习 ${card.reviewCount} 次`}

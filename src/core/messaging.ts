@@ -2,7 +2,7 @@ import type { ErrorCode } from './errors'
 import type { DictionaryEntry } from './dictionary/types'
 import type { IssueCategory, IssueSeverity } from './check'
 import type { AiProviderConfig, MtServiceConfig, MtServiceId, PageMode } from '../storage/settings'
-import type { CardGrade, ImportResult, NewCardInput } from '../storage/learning'
+import type { CardDetails, CardGrade, ImportResult, LearningCard, NewCardInput } from '../storage/learning'
 
 export const YUYI_PORT = 'yuyi'
 
@@ -194,9 +194,16 @@ export function isJobRequest(value: unknown): value is JobRequest {
   return kind === 'cancel'
 }
 
+export type CardBatchChange =
+  | { kind: 'delete' }
+  | { kind: 'mastered'; value: boolean }
+  | { kind: 'addTag' | 'removeTag'; tag: string }
+
 export type LearningCommand =
   | { action: 'save'; input: NewCardInput }
-  | { action: 'grade'; id: string; dueAt: number; grade: CardGrade }
+  | { action: 'edit'; id: string; original: CardDetails; changes: CardDetails }
+  | { action: 'batch'; ids: string[]; change: CardBatchChange }
+  | { action: 'grade'; id: string; dueAt: number; grade: CardGrade; expected?: Pick<LearningCard, 'text' | 'translation'> }
   | { action: 'remove'; id: string }
   | { action: 'clear' }
   | { action: 'import'; data: unknown }
@@ -205,6 +212,8 @@ export type LearningRequest = { type: 'yuyi:learning'; command: LearningCommand 
 
 export type LearningResult =
   | { action: 'save'; created: boolean }
+  | { action: 'edit' }
+  | { action: 'batch'; count: number; removed: LearningCard[] }
   | { action: 'grade'; graded: boolean }
   | { action: 'remove' }
   | { action: 'clear' }
@@ -212,10 +221,27 @@ export type LearningResult =
 
 export type LearningReply = LearningResult | { action: 'error'; message: string }
 
+function isCardDetails(value: unknown): value is CardDetails {
+  return isRecord(value) && typeof value.text === 'string' && typeof value.translation === 'string' &&
+    typeof value.note === 'string' && typeof value.mastered === 'boolean' && isStringArray(value.tags)
+}
+
+function isBatchChange(value: unknown): value is CardBatchChange {
+  if (!isRecord(value)) return false
+  if (value.kind === 'delete') return true
+  if (value.kind === 'mastered') return typeof value.value === 'boolean'
+  return (value.kind === 'addTag' || value.kind === 'removeTag') && isNonEmptyString(value.tag)
+}
+
 export function isLearningRequest(value: unknown): value is LearningRequest {
   if (!isRecord(value) || value.type !== 'yuyi:learning' || !isRecord(value.command)) return false
   const command = value.command
   switch (command.action) {
+    case 'edit':
+      return isNonEmptyString(command.id) && isCardDetails(command.original) && isCardDetails(command.changes)
+    case 'batch':
+      return isStringArray(command.ids) && command.ids.length > 0 && command.ids.every(isNonEmptyString) &&
+        isBatchChange(command.change)
     case 'save': {
       const input = command.input
       return isRecord(input) && isNonEmptyString(input.text) && typeof input.translation === 'string' &&
@@ -224,6 +250,8 @@ export function isLearningRequest(value: unknown): value is LearningRequest {
     }
     case 'grade':
       return isNonEmptyString(command.id) && Number.isFinite(command.dueAt) &&
+        (command.expected === undefined || (isRecord(command.expected) &&
+          typeof command.expected.text === 'string' && typeof command.expected.translation === 'string')) &&
         (command.grade === 'again' || command.grade === 'hard' || command.grade === 'good' || command.grade === 'easy')
     case 'remove':
       return isNonEmptyString(command.id)
@@ -240,6 +268,9 @@ export function isLearningReply(value: unknown): value is LearningReply {
   if (!isRecord(value)) return false
   switch (value.action) {
     case 'save': return typeof value.created === 'boolean'
+    case 'batch': return Number.isSafeInteger(value.count) && Array.isArray(value.removed) &&
+      value.removed.every((card) => isRecord(card) && isNonEmptyString(card.id) && typeof card.text === 'string')
+    case 'edit': return true
     case 'grade': return typeof value.graded === 'boolean'
     case 'import': return Number.isSafeInteger(value.added) && Number.isSafeInteger(value.skipped)
     case 'remove':

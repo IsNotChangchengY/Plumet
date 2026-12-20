@@ -2,7 +2,7 @@ import type { DictionaryEntry } from '../core/dictionary/types'
 import { entryLanguages, entryText } from '../core/dictionary/format'
 import { normalizeEntrySnapshot } from '../core/dictionary/snapshot'
 import { parseDictionaryQuery } from '../core/dictionary/word'
-import type { LearningCommand, LearningRequest, LearningResult } from '../core/messaging'
+import type { CardBatchChange, LearningCommand, LearningRequest, LearningResult } from '../core/messaging'
 import { isLearningReply } from '../core/messaging'
 import { ext } from '../core/webext'
 import { newId, readLocal, writeLocal } from './local'
@@ -19,6 +19,8 @@ export type LearningCard = {
   sourceLang: string
   targetLang: string
   tags: string[]
+  note?: string
+  mastered?: boolean
   createdAt: number
   ease: number
   interval: number
@@ -34,6 +36,23 @@ export type LearningBook = {
   cards: LearningCard[]
   days: Record<string, number>
   correct: number
+}
+
+export type CardDetails = {
+  text: string
+  translation: string
+  tags: string[]
+  note: string
+  mastered: boolean
+}
+
+export function cardDetails(card: LearningCard): CardDetails {
+  const { text, translation, tags, note = '', mastered = false } = card
+  return { text, translation, tags, note, mastered }
+}
+
+export function normalizeTags(tags: string[]): string[] {
+  return [...new Set(tags.flatMap((tag) => tag.split(/[,，、\n]/)).map((tag) => tag.trim()).filter(Boolean))]
 }
 
 export type NewCardInput = {
@@ -125,7 +144,9 @@ function normalizeCard(raw: unknown, fallbackId?: string): LearningCard | null {
     sourceUrl: text(card.sourceUrl),
     sourceTitle: text(card.sourceTitle),
     ...languages,
-    tags: Array.isArray(card.tags) ? card.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+    tags: Array.isArray(card.tags) ? normalizeTags(card.tags.filter((tag): tag is string => typeof tag === 'string')) : [],
+    note: text(card.note).trim(),
+    mastered: card.mastered === true,
     createdAt,
     ease: num(card.ease, DEFAULT_EASE, MIN_EASE, MAX_EASE),
     interval: num(card.interval, 0, 0, 3650),
@@ -254,12 +275,74 @@ export function saveCard(input: NewCardInput, now = Date.now()): Promise<SaveCar
   })
 }
 
-export function removeCard(id: string): Promise<void> {
+export function editCard(id: string, original: CardDetails, changes: CardDetails): Promise<void> {
   return enqueue(async () => {
     const book = await loadBook()
-    book.cards = book.cards.filter((card) => card.id !== id)
+    const index = book.cards.findIndex((card) => card.id === id)
+    const current = book.cards[index]
+    if (!current) throw new Error('这张卡片已被删除')
+    const previous = cardDetails(current)
+    if (
+      previous.text !== original.text || previous.translation !== original.translation ||
+      previous.note !== original.note || previous.mastered !== original.mastered ||
+      previous.tags.length !== original.tags.length || previous.tags.some((tag, i) => tag !== original.tags[i])
+    ) throw new Error('卡片已在其他页面修改，请先复制要保留的内容，再重新打开编辑')
+    const updated: LearningCard = {
+      ...current,
+      text: changes.text.trim(),
+      translation: changes.translation.trim(),
+      note: changes.note.trim(),
+      tags: normalizeTags(changes.tags),
+      mastered: changes.mastered,
+    }
+    if (!updated.text || !updated.translation) throw new Error('原文和复习答案不能为空')
+    const key = cardKey(updated)
+    if (key !== cardKey(current) && book.cards.some((item) => cardKey(item) === key)) {
+      throw new Error('这个原文和目标语言已有卡片，请换一个原文')
+    }
+    book.cards[index] = updated
     await writeLocal(LEARNING_KEY, book)
   })
+}
+
+export function changeCards(ids: string[], change: CardBatchChange) {
+  return enqueue(async () => {
+    const book = await loadBook()
+    const selected = new Set(ids)
+    const removed: LearningCard[] = []
+    const tagging = change.kind === 'addTag' || change.kind === 'removeTag'
+    const tag = tagging ? change.tag.trim() : ''
+    if (tagging && (!tag || /[,，、\n]/.test(tag))) throw new Error('请填写一个标签')
+    let count = 0
+    for (const card of book.cards) {
+      if (!selected.has(card.id)) continue
+      switch (change.kind) {
+        case 'delete':
+          removed.push(card)
+          break
+        case 'mastered':
+          if (card.mastered === change.value) continue
+          card.mastered = change.value
+          break
+        case 'addTag':
+          if (card.tags.includes(tag)) continue
+          card.tags.push(tag)
+          break
+        case 'removeTag':
+          if (!card.tags.includes(tag)) continue
+          card.tags = card.tags.filter((item) => item !== tag)
+          break
+      }
+      count += 1
+    }
+    if (removed.length) book.cards = book.cards.filter((card) => !selected.has(card.id))
+    if (count) await writeLocal(LEARNING_KEY, book)
+    return { count, removed }
+  })
+}
+
+export async function removeCard(id: string): Promise<void> {
+  await changeCards([id], { kind: 'delete' })
 }
 
 export function clearCards(): Promise<void> {
@@ -271,12 +354,14 @@ export function gradeCard(
   grade: CardGrade,
   now = Date.now(),
   expectedDueAt?: number,
+  expected?: Pick<LearningCard, 'text' | 'translation'>,
 ): Promise<LearningCard | null> {
   return enqueue(async () => {
     const book = await loadBook()
     const index = book.cards.findIndex((item) => item.id === id)
     const card = book.cards[index]
-    if (!card || card.dueAt > now || (expectedDueAt !== undefined && card.dueAt !== expectedDueAt)) return null
+    if (!card || !isDue(card, now) || (expectedDueAt !== undefined && card.dueAt !== expectedDueAt)) return null
+    if (expected && (card.text !== expected.text || card.translation !== expected.translation)) return null
     const next = schedule(card, grade, now)
     book.cards[index] = next
     const key = dayKey(now)
@@ -287,9 +372,13 @@ export function gradeCard(
   })
 }
 
+export function isDue(card: LearningCard, now: number): boolean {
+  return !card.mastered && card.dueAt <= now
+}
+
 export function dueCards(cards: LearningCard[], now = Date.now(), limit = REVIEW_LIMIT): LearningCard[] {
   return cards
-    .filter((card) => card.dueAt <= now)
+    .filter((card) => isDue(card, now))
     .sort((a, b) => a.dueAt - b.dueAt)
     .slice(0, Math.max(0, limit))
 }
@@ -311,7 +400,7 @@ export function bookStats(book: LearningBook, now = Date.now()): LearningStats {
   const reviews = values.reduce((sum, value) => sum + value, 0)
   return {
     total: book.cards.length,
-    due: book.cards.filter((card) => card.dueAt <= now).length,
+    due: book.cards.filter((card) => isDue(card, now)).length,
     addedToday: book.cards.filter((card) => dayKey(card.createdAt) === today).length,
     reviewedToday: book.days[today] ?? 0,
     reviews,
@@ -367,7 +456,12 @@ export async function executeLearning(command: LearningCommand): Promise<Learnin
     case 'save':
       return { action, created: (await saveCard(command.input)).created }
     case 'grade':
-      return { action, graded: Boolean(await gradeCard(command.id, command.grade, Date.now(), command.dueAt)) }
+      return { action, graded: Boolean(await gradeCard(command.id, command.grade, Date.now(), command.dueAt, command.expected)) }
+    case 'edit':
+      await editCard(command.id, command.original, command.changes)
+      return { action }
+    case 'batch':
+      return { action, ...await changeCards(command.ids, command.change) }
     case 'remove':
       await removeCard(command.id)
       return { action }
@@ -379,14 +473,22 @@ export async function executeLearning(command: LearningCommand): Promise<Learnin
   }
 }
 
-export async function requestLearning<T extends LearningCommand>(
+export async function sendLearningRequest<T extends LearningCommand>(
+  api: NonNullable<ReturnType<typeof ext>>,
   command: T,
 ): Promise<Extract<LearningResult, { action: T['action'] }>> {
-  const api = ext()
   const request: LearningRequest = { type: 'yuyi:learning', command }
-  const reply: unknown = api ? await api.runtime.sendMessage(request) : await executeLearning(command)
+  const reply: unknown = await api.runtime.sendMessage(request)
   if (!isLearningReply(reply)) throw new Error('生词本没有响应，请重试')
   if (reply.action === 'error') throw new Error(reply.message)
   if (reply.action !== command.action) throw new Error('生词本响应异常，请重试')
   return reply as Extract<LearningResult, { action: T['action'] }>
+}
+
+export async function requestLearning<T extends LearningCommand>(
+  command: T,
+): Promise<Extract<LearningResult, { action: T['action'] }>> {
+  const api = ext()
+  if (api) return sendLearningRequest(api, command)
+  return await executeLearning(command) as Extract<LearningResult, { action: T['action'] }>
 }

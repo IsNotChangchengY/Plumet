@@ -2,7 +2,7 @@ import type { ContextScope, Settings } from '../storage/settings'
 import { SETTINGS_KEY, loadSettings } from '../storage/settings'
 import type { ShortcutSettings } from '../core/shortcuts'
 import { defaultShortcuts } from '../core/shortcuts'
-import { requestLearning } from '../storage/learning'
+import { sendLearningRequest } from '../storage/learning'
 import type { DictionaryEntry } from '../core/dictionary/types'
 import { entryText } from '../core/dictionary/format'
 import { snapshotEntry } from '../core/dictionary/snapshot'
@@ -248,8 +248,9 @@ function ensureBubble(): Bubble {
 
 async function saveCurrentSelection(translation?: string): Promise<boolean | 'existing'> {
   const text = translation || lastTranslation
-  if (!current || !text || !ext()) return false
-  const result = await requestLearning({
+  const api = ext()
+  if (!current || !text || !api) return false
+  const result = await sendLearningRequest(api, {
     action: 'save',
     input: {
       text: current.text,
