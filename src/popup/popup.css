@@ -696,3 +696,20 @@ body {
   line-height: 1.5;
   color: var(--text-muted);
 }
+
+@media (hover: none), (pointer: coarse) {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    width: 100%;
+  }
+
+  .popup {
+    width: 100%;
+    height: 100%;
+  }
+}

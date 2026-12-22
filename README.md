@@ -93,6 +93,10 @@ AI 服务与机器翻译可勾选多个并拖动排序，同一句按顺序并�
 </p>
 <p align="center"><sub>勾选多个引擎，同一句按顺序各出一张结果卡</sub></p>
 
+### 手机与平板
+
+在支持扩展的移动浏览器中，工具栏弹窗会铺满浏览器给出的面板，不再在右侧或底部留下空白。桌面端的默认尺寸与自定义宽高继续只作用于桌面弹窗；移动端适配仍在进行中。
+
 ### 从商店安装
 
 - **Microsoft Edge**：已上架 [Microsoft Edge 加载项](https://microsoftedge.microsoft.com/addons/detail/cmcfmbmapffophfccompdeefdabhfafa)，点「获取」即可安装，后续版本由商店自动更新。
@@ -140,7 +144,7 @@ pnpm package
 ```text
 src/background/   背景脚本（Chrome Service Worker / Firefox 事件页）：唯一联网方，消息路由、缓存、历史与任务表
 src/content/      Content Script：划词气泡、守卫态与网页翻译（不引 React）
-src/popup/        工具栏弹窗（唯一界面，默认 340×600，设置里可改宽高）：翻译 / 检查 / 润色 / 历史
+src/popup/        工具栏弹窗（桌面默认 340×600，设置里可改宽高；触屏宿主铺满面板）：翻译 / 检查 / 润色 / 历史
 src/options/      设置页（新标签页）：通用 / 翻译 / 词典 / 引擎 / 服务 / 其它
 src/learning/     生词本页面：统计、搜索筛选、卡片编辑与批量管理、复习台
 src/app/          弹窗里复用的 React 组件

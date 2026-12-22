@@ -65,6 +65,7 @@ docs/            文档索引、设计/界面/服务商/商店资料、privacy.h
 - **跨浏览器**：业务不直接写 `chrome.*`，走 `src/core/webext.ts` 的 `ext()`：有 `runtime.id` 时优先 `globalThis.browser`，否则 `globalThis.chrome`；`hasExtension()` 供非扩展环境退内存；`menusApi()` 兼容 Firefox 的 `menus`，`clearMenus()` 统一 Promise/回调。manifest 双声明见 §1。
 - **后台任务**：Content Script 不能跨域 fetch，所有引擎请求走 `chrome.runtime.connect({name:'yuyi'})` 的 Port 协议（`src/core/messaging.ts`）；SW 收 `translate` 后流式回 `delta`，结束 `done`，失败 `error`，用 `requestId` 对齐。SW/事件页空闲约 30 秒会卸载且 Port 不保活；`jobs.ts` 在任务非空时每 20 秒调 `runtime.getPlatformInfo()` 续命，清空即停。入队前必须过 `isJobRequest()`：未知 `kind` 或空 `requestId` 不得建任务。长任务由后台保活，界面关闭后仍写 `history.v1`。
 - **入口**：只有 `action.default_popup`（`src/popup/`，默认 340×600，尺寸见 `settings.popupWidth` / `popupHeight`），点到别处即关；没有 `side_panel`，右键菜单只有「翻译选中内容 / 翻译此页」。设置页与生词本是独立标签页；页翻译按钮只能在弹窗底部 `PageButton`：左段「翻译本页 / 取消 N/M / 重译本页」及已译页的「还原本页」，右段箭头向上打开菜单，可实时切「双语显示 / 覆盖原文」不重发请求。输入框右上角 × 清输入、结果、收藏态并聚焦；打开弹窗、从历史切回翻译也聚焦输入框。交互视觉规范见 [docs/ui-design.md](docs/ui-design.md)。
+- **移动端弹窗**：`src/popup/popup.css` 默认仍按 `--popup-width` / `--popup-height` 固定桌面尺寸；触屏宿主（`@media (hover: none), (pointer: coarse)`）下 `html`、`body`、`#root`、`.popup` 改为 `100%` 撑满宿主分配的视口，不套用桌面宽高。手机和平板浏览器把弹窗放进全宽或可调的底部面板时，右侧和底部不再露出 `--bg` 空白，横竖屏或软键盘改变宿主视口时同步收缩；桌面鼠标环境保持默认 340×600 与设置里的自定义宽高（真机回归待验证）。
 - **版本检查**：设置页顶栏常显当前版本（`extensionVersion()` 读 `runtime.getManifest().version`），打开时经 `runtime.sendMessage({type:'yuyi:check-update'})` 请后台检查。`background/update.ts` fetch GitHub `releases/latest`（10 秒超时），`core/updates.ts` 按数字段比较（忽略 `v` 与预发布后缀）；快照存 `update.v1`，6 小时内复用，失败静默回退。只有更新才回 `{latestVersion, releaseUrl}`，设置页原位渲染「新版本 vX.Y.Z」，新标签页打开说明（`target="_blank"` + `rel="noreferrer"`）。公开接口带 CORS `*`，不申请 `api.github.com` 主机权限；这是一次性消息，不塞进 Port，用 `isUpdateCheckRequest()` / `isUpdateCheckResponse()` 双向校验。
 - **引擎路由**：`settings.translateEngines` 是至少一个元素的有序数组，首位即 `primaryTranslateEngine()`，`EnginePicker` 支持拖动把手与聚焦 ↑/↓，顺序即结果卡顺序。网页翻译 / 检查 / 润色槽位 `pageEngine` / `checkEngine` / `polishEngine` 各存一个 id（`ai:<providerId>`、`mt:baidu`、`mt:microsoft`、`mt:google-free`、`mt:mymemory`）交 `resolveEngine()`。弹窗与划词把整个数组当 `engineIds`；`jobs.ts` 并发，`delta` 带 `engineId`，每引擎一条 `engineDone`（成功带译文，失败带 code/message），`done` 取首个成功且历史只记一条；网页翻译只跑主引擎。content 侧只用 `providers/labels.ts` 的 `engineLabelOf()`，禁止 import `registry.ts`。**没有失败降级**：未配置或运行失败直接报 `config` / 原始错误（多引擎仅影响本卡），可用性由 `services.ts` 的 `missingMtFields()` / `aiProviderMissing()` 统一判定。检查与润色只用 AI：槽位留空时按翻译引擎顺序找首个可用 AI，否则找首个可用 AI 服务；无 AI 报 `config`，UI 导去设置。新增 MT：写 `src/core/providers/mt/` 适配器（实现 `TranslateProvider` 的 `id` / `label` / `kind` / `translate()`，单段可流式、多段走批量 JSON）→ `services.ts` 加定义（凭证、就绪、工厂）→ `registry.ts` 与设置页自动出现；新增 OpenAI 兼容 AI 只需 `ai/presets.ts` 加预设。细则见 [docs/providers.md](docs/providers.md)。
 - **语言与配置**：`settings.targetLang` 默认 `smart`：其他语言译中文、中文译英文；`src/core/lang.ts` 的 `detectLang()` 按书写系统占比，假名优先、韩文比例优先于汉字，避免日语韩语误判中文。弹窗/划词请求前解析；网页翻译整页只解析一次（前 12 段取样）复用于跳过、分批和 `span[lang]`；`jobs.ts` 兜底，绝不把 `smart` 下发 provider。settings v2：`services` 存四家 MT 开关与凭证（百度 appId/secret，微软 key/region/endpoint），`aiProviders` 存 AI 实例（`reasoningEffort` 为 `''`/`low`/`medium`/`high`，默认空串，仅非空才在请求体带 `reasoning_effort`），`translateEngines` 见上；旧 `mtEnabled`、单个 `translateEngine` 读入即迁到 v2 并删旧字段。划词上下文由 `selectionContextChars`（前后字符数，默认 600）与 `selectionContextScope`（`segment`/`section`/`page`，默认 `section`）控制。
@@ -121,6 +122,7 @@ docs/            文档索引、设计/界面/服务商/商店资料、privacy.h
 - `useJob` 的 `run()` catch 必须先 `portRef.current = null` 再置 error，否则死端口被下次请求复用，再报「无法连接到扩展后台」。
 - `background/page.ts` 的异步响应 `void forwardPageCommand(message).then(sendResponse).catch(() => undefined)`，避免通道关闭时 `sendResponse` 抛错成 unhandled rejection。
 - 深链：`openOptions('services:baidu')` → `options.html#services:baidu`；`chrome.runtime.openOptionsPage()` 不能带 hash，用 `chrome.tabs.create`。
+- 桌面扩展弹窗由浏览器按内容排尺寸，移动浏览器却常把 `action.default_popup` 放进比 340×600 更大或更小的宿主面板：只写固定 `--popup-width` / `--popup-height` 会让内容缩在左上角，右侧与底部露出 `--bg`。`src/popup/popup.css` 在 `(hover: none)` 或 `(pointer: coarse)` 下让整条高度链 `html`、`body`、`#root`、`.popup` 都取 `100%`；无头验证须启用触屏模拟（`Emulation.setTouchEmulationEnabled`），否则媒体查询不命中。极矮横屏（如 720×360）虽无溢出，结果区会被压得很矮，尚未重排（待验证）。
 
 ### 划词与气泡样式
 
@@ -142,7 +144,7 @@ docs/            文档索引、设计/界面/服务商/商店资料、privacy.h
 
 机器门禁：`pnpm check` 全绿（类型 + 单测 + 构建 + verify + docs:check）。人工冒烟（贡献者最低集也以此为准）：
 
-1. 重新加载扩展（Edge/Chrome/Firefox 140+ 手动加载 `dist/`，见 §4）。弹窗：中英双向、多引擎结果卡顺序与拖动排序、词典卡与发音、复制/收藏/清空、历史切回后聚焦。
+1. 重新加载扩展（Edge/Chrome/Firefox 140+ 手动加载 `dist/`，见 §4）。弹窗：中英双向、多引擎结果卡顺序与拖动排序、词典卡与发音、复制/收藏/清空、历史切回后聚焦。触屏宿主下另验弹窗铺满宿主视口、页脚贴底，旋转与高度收缩后不溢出，且桌面默认与自定义尺寸不变。
 2. 检查/润色：三视图、忽略变灰、终稿；润色合并视图与纯净稿、再来一版。
 3. 设置页：6 分类切换与刷新保持、顶栏当前版本及有新版时高亮、主题/目标语言生效、快捷键录制/冲突/清除/恢复默认；备份导出（不含密钥与加密信封字段、导入密码错误提示）；服务添加/测试/授权/删除、引擎槽位可用性。
 4. 划词：普通页/输入框/contenteditable/Shadow DOM/iframe 均出图标；单/多引擎结果卡；窄气泡不换行；拖选复制与 `::selection` 高亮；隐藏内容 guard 态；上下文邻居与「扩上下文」、主评论和回复的「上下文预览」；钉子钉住后点别处/滚动/换选区都不关、未拖动仍跟随、拖过才固定，取消后恢复失焦即关；`Esc` 关闭。
@@ -153,4 +155,4 @@ docs/            文档索引、设计/界面/服务商/商店资料、privacy.h
 
 ## 11. 路线图状态
 
-已完成：M0–M7（骨架、服务商层与设置页、检查/润色、划词、网页翻译、学习与打包、多服务与设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑、设置导入导出、Firefox 140+ 兼容（代码、addons-linter 与真机验收）。各里程碑范围、验收与后续计划见 [docs/design.md](docs/design.md) 的「里程碑与状态」表。
+已完成：M0–M7（骨架、服务商层与设置页、检查/润色、划词、网页翻译、学习与打包、多服务与设置页重设计、词典接口）、工具栏弹窗、UI v1「柔光」、快捷键编辑、设置导入导出、Firefox 140+ 兼容（代码、addons-linter 与真机验收）。进行中：移动端兼容起步，工具栏弹窗在触屏宿主已铺满视口（真机回归待验证）。各里程碑范围、验收与后续计划见 [docs/design.md](docs/design.md) 的「里程碑与状态」表。
