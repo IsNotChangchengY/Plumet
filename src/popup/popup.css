@@ -697,19 +697,105 @@ body {
   color: var(--text-muted);
 }
 
-@media (hover: none), (pointer: coarse) {
-  html,
-  body,
-  #root {
-    height: 100%;
+:root[data-mobile] {
+  height: var(--popup-viewport-height, 100%);
+  background: var(--surface);
+}
+
+:root[data-mobile] body,
+:root[data-mobile] #root,
+:root[data-mobile] .popup {
+  width: 100%;
+  height: 100%;
+}
+
+:root[data-mobile] #root {
+  container-type: size;
+  contain-intrinsic-size: var(--popup-width) var(--popup-height);
+}
+
+@container (height >= 220px) {
+  .popup-body {
+    overflow: auto;
+    scroll-padding-block: 4px;
   }
 
-  body {
-    width: 100%;
+  .result-card {
+    min-height: 128px;
+  }
+}
+
+@container (height < 420px) {
+  .popup-header,
+  .popup-footer {
+    padding-block: 4px;
   }
 
+  .popup-body {
+    padding-bottom: 6px;
+  }
+}
+
+@container (width < 560px) and (height < 400px) {
+  .composer {
+    padding-block: 6px;
+  }
+
+  .composer-input {
+    height: 24px;
+    min-height: 24px;
+  }
+
+  .composer-actions {
+    margin-top: 4px;
+  }
+
+  .polish-config[open] {
+    padding-bottom: 0;
+  }
+}
+
+@container (width >= 560px) and (height < 520px) {
+  .setbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .sb-engine {
+    min-width: 0;
+  }
+
+  .polish-config[open] {
+    grid-column: 1 / -1;
+  }
+
+  .composer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .composer-clear {
+    grid-area: 1 / 1 / 2 / 2;
+    top: 0;
+    right: 0;
+  }
+
+  .composer-actions {
+    margin-top: 0;
+  }
+}
+
+@container (height < 220px) {
   .popup {
-    width: 100%;
-    height: 100%;
+    overflow: auto;
+  }
+
+  .popup-body,
+  .popup-body > .stack,
+  .result-card {
+    flex: none;
   }
 }
