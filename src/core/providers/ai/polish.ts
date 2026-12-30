@@ -2,10 +2,11 @@ import { AppError } from '../../errors'
 import type { AiProviderConfig } from '../../../storage/settings'
 import { chatStream } from './client'
 import { buildPolishMessages } from './prompts'
+import type { PolishEggId } from '../../polish-eggs'
 
 export async function runPolish(
   config: AiProviderConfig,
-  input: { text: string; instruction: string },
+  input: { text: string; instruction: string; egg?: PolishEggId },
   onDelta: ((delta: string) => void) | undefined,
   signal?: AbortSignal,
 ): Promise<string> {

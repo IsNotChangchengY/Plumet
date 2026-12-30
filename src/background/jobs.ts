@@ -352,7 +352,7 @@ async function runPolishJob(request: PolishJobRequest, job: Job): Promise<void> 
 
     const polished = await runPolish(
       config,
-      { text: request.text, instruction: request.instruction },
+      { text: request.text, instruction: request.instruction, egg: request.egg },
       (delta) => sendTo(job, { kind: 'delta', requestId: request.requestId, text: delta }),
       job.controller.signal,
     )

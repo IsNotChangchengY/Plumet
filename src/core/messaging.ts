@@ -1,6 +1,8 @@
 import type { ErrorCode } from './errors'
 import type { DictionaryEntry } from './dictionary/types'
 import type { IssueCategory, IssueSeverity } from './check'
+import { isPolishEggId } from './polish-eggs'
+import type { PolishEggId } from './polish-eggs'
 import type { AiProviderConfig, MtServiceConfig, MtServiceId, PageMode } from '../storage/settings'
 import type { CardDetails, CardGrade, Deletion, ImportResult, LearningCard, NewCardInput } from '../storage/learning'
 
@@ -43,6 +45,7 @@ export type PolishJobRequest = {
   requestId: string
   text: string
   instruction: string
+  egg?: PolishEggId
   engineId?: string
 }
 
@@ -184,7 +187,11 @@ export function isJobRequest(value: unknown): value is JobRequest {
   }
   if (kind === 'check') return typeof value.text === 'string'
   if (kind === 'polish') {
-    return typeof value.text === 'string' && typeof value.instruction === 'string'
+    return (
+      typeof value.text === 'string' &&
+      typeof value.instruction === 'string' &&
+      (value.egg === undefined || isPolishEggId(value.egg))
+    )
   }
   if (kind === 'test') {
     if (!isRecord(value.config)) return false

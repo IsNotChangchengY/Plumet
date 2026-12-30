@@ -2,6 +2,7 @@ import { newId, readLocal, writeLocal } from './local'
 import { LANGUAGES, SMART_TARGET_LANG, TARGET_LANGUAGES } from '../core/lang'
 import type { ShortcutSettings } from '../core/shortcuts'
 import { defaultShortcuts, normalizeShortcuts } from '../core/shortcuts'
+import { isPolishEggId } from '../core/polish-eggs'
 
 export type ReasoningEffort = '' | 'low' | 'medium' | 'high'
 
@@ -77,6 +78,7 @@ export type Settings = {
   glossary: GlossaryEntry[]
   polishChips: string[]
   polishDirection: string
+  polishEggUnlocked: boolean
   shortcuts: ShortcutSettings
 }
 
@@ -142,6 +144,7 @@ const SETTINGS_SHAPE_KEYS = [
   'glossary',
   'polishChips',
   'polishDirection',
+  'polishEggUnlocked',
   'shortcuts',
   'mtEnabled',
   'translateEngine',
@@ -221,6 +224,7 @@ export const DEFAULT_SETTINGS: Settings = {
   glossary: [],
   polishChips: [],
   polishDirection: '',
+  polishEggUnlocked: false,
   shortcuts: defaultShortcuts(),
 }
 
@@ -402,6 +406,7 @@ export function normalizeSettings(raw: unknown): Settings {
     stored.services && typeof stored.services === 'object'
       ? (stored.services as Record<string, unknown>)
       : {}
+  const polishChips = normalizePolishChips(stored.polishChips)
   const next: Settings & { mtEnabled?: unknown; translateEngine?: unknown } = {
     ...DEFAULT_SETTINGS,
     ...(stored as Partial<Settings>),
@@ -443,8 +448,10 @@ export function normalizeSettings(raw: unknown): Settings {
     dictionary: normalizeDictionary(stored.dictionary),
     aiProviders: normalizeAiProviders(stored.aiProviders),
     glossary: normalizeGlossary(stored.glossary),
-    polishChips: normalizePolishChips(stored.polishChips),
+    polishChips,
     polishDirection: asString(stored.polishDirection),
+    polishEggUnlocked:
+      asBoolean(stored.polishEggUnlocked, DEFAULT_SETTINGS.polishEggUnlocked) || polishChips.some(isPolishEggId),
     shortcuts: normalizeShortcuts(stored.shortcuts),
     checkEngine: asString(stored.checkEngine),
     polishEngine: asString(stored.polishEngine),

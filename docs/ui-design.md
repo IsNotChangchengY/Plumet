@@ -15,8 +15,9 @@
 
 - 表面：`--bg` 页面；`--surface` 卡片 / 弹窗 / 气泡；`--surface-2` 次级（设置条、空态、引文）；`--surface-3` 三级（tag、进度轨、hover）。
 - 文字与语义：`--text` 正文；`--text-muted` 次要 / 元信息；`--text-faint` 占位 / 禁用；`--brand` 主色、`--brand-strong` 深档文字、`--brand-soft` 淡底（聚焦环、激活、译文底）；`--danger` / `--warn` / `--ok` 及 `-soft` 对应错误 / 警告 / 成功；荧光笔线色 `--mark-error` / `--mark-warn` / `--mark-add` / `--mark-muted`，底色 `--mark-error-bg` / `--mark-warn-bg` / `--mark-add-bg`。
+- 特殊色组：`--egg-white-*`（淡白）、`--egg-pink-*`（淡粉）、`--egg-blue-*`（淡蓝）各有静止 / 激活底、静止 / 激活边框、深字与激活环，只用于弹窗润色的三枚口癖彩蛋。六组都是柔和粉蜡色，深色不反相，靠深字保持 ≥4.5:1 对比，激活再加同色系外环和更重字重。
 - 派生与几何：`--brand-grad` 主按钮 / 分体按钮渐变底（插件图标中段到深端）；`--on-brand` 主色上的字（深色为深字）；`--raised` 浮起块（tab 指示、语言胶囊、空态图标座）；`--field` 输入底（深色比卡片更暗）；`--brand-glow` 主按钮彩影；`--wash` 柔光背景可选。`--radius-sm` 按钮 / 输入 / chip，`--radius-md` 卡片 / 气泡 / composer / 分段，`--radius-lg` 设置卡片 / 设置条外框，`--radius-xl` 预留；`--shadow-sm` 静止卡片，`--shadow-md` 悬停 / 气泡 / 状态条 / 浮层。
-- 动效与字体：`--ease` 快出慢停、`--ease-pop` 仅气泡入场；`--dur-fast` hover / 颜色、`--dur-base` 入场、`--dur-pop` 气泡弹入。`--font` 系统 UI 栈，`--mono` 地址 / Key / 快捷键。
+- 动效与字体：`--ease` 快出慢停、`--ease-pop` 仅气泡与彩蛋胶囊入场；`--dur-fast` hover / 颜色、`--dur-base` 入场、`--dur-pop` 气泡与彩蛋弹入。`--font` 系统 UI 栈，`--mono` 地址 / Key / 快捷键。
 ## 3. 排版
 
 | 场景 | 字号 / 字重 | 行高 | 备注 |
@@ -38,7 +39,7 @@
 - 阴影只分 `--shadow-sm`（静止）与 `--shadow-md`（浮起）；深色靠 `--surface` 与 `--border` 明度差分层，不加发光边框。
 ## 5. 动效规范
 
-- **入场**：卡片 / 区块 `fade + translateY(10px→0)`，`--dur-base --ease`，列表错峰 40ms；气泡 `scale(.96)+translateY(6px) → 1`，`--dur-pop --ease-pop`，是唯一回弹。
+- **入场**：卡片 / 区块 `fade + translateY(10px→0)`，`--dur-base --ease`，列表错峰 40ms；气泡 `scale(.96)+translateY(6px) → 1`，彩蛋胶囊 `scale(.92)+translateY(4px) → 1`，均用 `--dur-pop --ease-pop`，是仅有的两处回弹。
 - **反馈**：tab 指示器 `translateX` 260ms `--ease`（`--ti` 控位）；hover 抬 1px、active 缩 `.97`，`--dur-fast`（ghost 不抬）；聚焦用 3px `--brand-soft` 外环 + 主色边框。
 - **加载**：流式光标 `steps(1,end)` 1s 只在译文末尾；loading 三点呼吸 1.2s、错峰 160ms；状态行与状态条的「翻译中」圆点 `pulse` 1.4s。
 - **约束**：常驻元素不做位移循环或超过 400ms 的常驻循环动画；状态不能只靠动效表达。`prefers-reduced-motion: reduce` 关闭弹入、加载点、流式光标、状态呼吸与答案淡入，取消 hover 抬升，非必要过渡降为 `none` 或 `1ms`，保留颜色等反馈。
@@ -67,6 +68,9 @@
 ### 6.4 标签与胶囊
 
 `.tag` 有 `brand` / `ok` / `warn` / `error` / `sev-*` 变体，只放短词（缓存命中、耗时、处数），不放句子。
+
+- 普通润色方向 `.chip` 是 `--raised` 底 + `--border` 边的 26px 胶囊，激活用 `--brand-soft` / `--brand` / `--brand-strong` 并发 `aria-pressed`。
+- 口癖彩蛋是 `.chip.egg[data-egg]`：`dragon` 用淡白、`cat` 用淡粉、`fish` 用淡蓝；静止态也保留粉蜡底和深字，hover / 激活提亮底色、加深边框，激活再叠 2px 同色系环与 650 字重，不只靠颜色表示选中。只有解锁后才渲染并在挂载时播放入场。
 
 ### 6.5 输入类
 
@@ -121,6 +125,7 @@
 
 - **尺寸与预算**：默认 340×600，可调 320–800 × 400–600（另受浏览器约 800×600 上限）；入口在设置 → 通用，写根变量 `--popup-width` / `--popup-height`，`body` 与 `.popup` 共用。固定高不整滚：`.popup-header` 40 → `.popup-body` 占余下空间（`flex: 1; min-height: 0`）→ `.popup-footer` 52 + 上边框与通栏 `.page-ctl`。
 - **主体与页脚**：`.setbar`（语言两胶囊 + 交换 + 引擎多选 +「润色方向」折叠条，同一张框）→ `.composer`（输入区 + 右上 × 清空 + 右下检查 / 润色 / 翻译）→ `.result-card` 内滚。`.page-run` 主动作，已译页中间插 `.page-restore`「还原本页」，右段 `.page-more` 向上弹 `role="menu"`（两个 `role="menuitemradio"`：双语显示 / 覆盖原文），点外关闭；文案见根手册。
+- **润色方向与口癖彩蛋**：折叠条标题禁止连点选中文字；未解锁时只渲染 8 枚普通胶囊，不留空位、不显示进度或提示。连续点击标题 10 下（相邻两次间隔 ≤1 秒；停顿更久会重新计数）后，第 10 下保持展开并追加「防御龙」「极其猫」「八股鱼」三枚彩蛋，340px 下为第三行、面板不横向溢出。彩蛋与普通方向及彼此互斥，选中即替换；再点取消；自定义输入始终可与彩蛋叠加。解锁后标题恢复普通展开 / 收起，状态跨弹窗保留。`prefers-reduced-motion: reduce` 下关闭胶囊入场动画。
 - **结果与历史**：`.result-meta` 只放状态与元信息（词典、回退胶囊）；动作沉底 `.result-actions`，清空上移到输入框右上 `.composer-clear`（有内容或结果才显现）；复制后短暂「已复制」约 1.5 秒恢复。多引擎状态「已用 N 个引擎」+ 成功 / 失败计数。检查态＝状态行（处数 / 保留 / 忽略 / 引擎 / 耗时 + 三视图）→ 高亮块 → 问题卡；历史＝「最近 N 条」+ 清空 → 卡片（原文 / 译文 + 类型 + 时间 + 引擎 + 删除）。「并排」需 ≥560px，默认 340 禁用。
 
 ### 7.4 设置页
@@ -149,11 +154,11 @@
 | 气泡 / 触发图标 / 状态条（Shadow DOM） | 同上 | `applyHostTheme()` 写宿主 `data-theme`；`auto` 移除，样式内 `@media (prefers-color-scheme: dark)` 生效 |
 | 网页译文 span | 跟随网页 | 只继承 `color` / `font` / `line-height`，不写死主题色 |
 
-`:root` 变量不会自动进入 Shadow DOM，所以 `src/content/theme.ts` 的 `CONTENT_THEME_CSS` 在 `:host` 上重新声明整套变量。**改色必须同时改 `src/ui/theme.css` 与 `src/content/theme.ts`**；这是有意的镜像重复，否则气泡与弹窗会不一致。
+`:root` 变量不会自动进入 Shadow DOM，所以 `src/content/theme.ts` 的 `CONTENT_THEME_CSS` 在 `:host` 上重新声明整套变量。**改色必须同时改 `src/ui/theme.css` 与 `src/content/theme.ts`**；这是有意的镜像重复，否则气泡与弹窗会不一致。唯一例外是只挂在弹窗 `TranslatePanel` 的 `--egg-*-*` 彩蛋色组：它不用于 Shadow DOM，浅深主题共用同一组粉蜡色，因此只定义在 `src/ui/theme.css`，不复制进 `src/content/theme.ts`。
 
 ## 9. 代码映射
 
-入口：`src/ui/theme.css`（变量与通用组件）、`src/popup/popup.css` 与 `src/popup/App.tsx`（弹窗）；弹窗组件 `src/app/`（`TranslatePanel.tsx`、`LangBar.tsx`、`EnginePicker.tsx`、`SectionTitle.tsx`、`DictCard.tsx`）。设置 `src/options/`（`App.tsx`、`EnginesSection.tsx`、`ServicesSection.tsx`、`DictSection.tsx`、`ShortcutSection.tsx`、`test.ts`），生词本 `src/learning/`（`App.tsx`、`CardManager.tsx`、`CardEditor.tsx`、`CardList.tsx`、`CardDictionary.tsx`、`ReviewSession.tsx`、`learning.css`）。页面内 UI 在 `src/content/`：`bubble.ts`、`selection.ts`、`page/pill.ts`、`theme.ts`，图标 `assets/icon-master.svg`。词典解析 `src/core/dictionary/`、`src/core/providers/dict/{services,youdao,freedict}.ts`。对照板与截图 `AGENTS/ui-design/`（不提交）。
+入口：`src/ui/theme.css`（变量与通用组件）、`src/popup/popup.css` 与 `src/popup/App.tsx`（弹窗）；弹窗组件 `src/app/`（`TranslatePanel.tsx`、`LangBar.tsx`、`EnginePicker.tsx`、`SectionTitle.tsx`、`DictCard.tsx`）。设置 `src/options/`（`App.tsx`、`EnginesSection.tsx`、`ServicesSection.tsx`、`DictSection.tsx`、`ShortcutSection.tsx`、`test.ts`），生词本 `src/learning/`（`App.tsx`、`CardManager.tsx`、`CardEditor.tsx`、`CardList.tsx`、`CardDictionary.tsx`、`ReviewSession.tsx`、`learning.css`）。页面内 UI 在 `src/content/`：`bubble.ts`、`selection.ts`、`page/pill.ts`、`theme.ts`，图标 `assets/icon-master.svg`。词典解析 `src/core/dictionary/`、`src/core/providers/dict/{services,youdao,freedict}.ts`；口癖彩蛋文案与提示词 `src/core/polish-eggs.ts`，入口在 `src/app/TranslatePanel.tsx`。对照板与截图 `AGENTS/ui-design/`（不提交）。
 ## 10. 一致性验收清单
 
 1. 浅色与深色都检查弹窗、设置页、气泡、状态条；**展开原生下拉列表**确认弹层与文字对比。
@@ -164,6 +169,7 @@
 6. 气泡外观：译文区品牌淡底分层、骨架可见、错误不铺底；单引擎出卡（卡头动作、无底部动作、只留上下文预览）；双引擎并列、动作不串台且失败只红自己；窄至 240px 服务名可截断、动作不溢出；语境滚动条也主题化；宽度上限视口一半；守卫态 240px 完整换行。
 7. 气泡交互：钉住后点别处 / 滚轮 / 换选区都不关，未拖仍跟随，拖过才固定，再点取消恢复失焦即关，钉住态图标主色实心；词典卡「引擎翻译」↔ 引擎卡「词典翻译」可来回切，未命中单词与整句卡无此按钮。
 8. `pnpm check` 全绿。
+9. 彩蛋：默认无三枚彩蛋；9 下不解锁、停顿重计、第 10 下出现并保持展开；浅深主题下三色与深字可辨；防御龙 / 极其猫 / 八股鱼与普通方向互斥，取消选中与重开保留符合预期。
 
 ## 11. 已知取舍
 

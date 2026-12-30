@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildBatchMessages, buildSingleMessages } from '../src/core/providers/ai/prompts'
+import { buildPolishInstruction } from '../src/core/polish'
+import { buildBatchMessages, buildPolishMessages, buildSingleMessages } from '../src/core/providers/ai/prompts'
 
 const langs = { sourceLang: 'auto', targetLang: 'zh-CN' }
 
@@ -55,5 +56,35 @@ describe('buildBatchMessages', () => {
   it('批量系统提示同样要求保留编号标记', () => {
     const system = buildBatchMessages({ ...langs, segments: ['one'] })[0].content
     expect(system).toContain('编号标记必须原样保留')
+  })
+})
+
+describe('buildPolishMessages', () => {
+  it('普通润色保持通用润色师系统提示与方向块', () => {
+    const messages = buildPolishMessages({ text: '这个设计很好。', instruction: '更自然一点' })
+    expect(messages[0].content).toContain('你是一名写作润色师')
+    expect(messages[1]).toEqual({ role: 'user', content: '【润色方向】\n更自然一点\n\n【原文】\n这个设计很好。' })
+  })
+
+  it('彩蛋润色把完整口癖提示词放进 system，把原文单独放进 user', () => {
+    const instruction = buildPolishInstruction(['fish'], '保留原文的停顿')
+    const messages = buildPolishMessages({ text: '今天有点累。', instruction, egg: 'fish' })
+    expect(messages).toHaveLength(2)
+    expect(messages[0].role).toBe('system')
+    expect(messages[0].content).toContain('DeepSeek 式说话 · 更稳、更重、有压')
+    expect(messages[0].content).toContain('只输出改写后的成稿')
+    expect(messages[0].content).toContain('先学示例的句式和浓度，再迁移到新句子')
+    expect(messages[0].content).toContain('原文：好的。\n改写：这话我记下了。')
+    expect(messages[0].content).toContain('在保持上述口癖的前提下：保留原文的停顿')
+    expect(messages[0].content).not.toContain('你是一名写作润色师')
+    expect(messages[1]).toEqual({ role: 'user', content: '【原文】\n今天有点累。' })
+  })
+
+  it('彩蛋标识存在但未传指令时回退到内置口癖提示词', () => {
+    const messages = buildPolishMessages({ text: '原文', instruction: '   ', egg: 'dragon' })
+    expect(messages[0].content).toContain('GPT 式说话 · 礼貌、严谨、先叠甲')
+    expect(messages[0].content).toContain('不要自称“本龙”“龙娘”')
+    expect(messages[0].content).toContain('原文：晚安。\n改写：晚安！如果你愿意，我还可以提供助眠建议。')
+    expect(messages[1].content).toBe('【原文】\n原文')
   })
 })

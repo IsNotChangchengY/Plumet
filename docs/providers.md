@@ -40,7 +40,7 @@
 ### 检查与润色
 
 - 检查：`/chat/completions`，`stream: false`，要求只返回 `{"issues":[{"quote","replacement","category":"grammar|spelling|punctuation|word-choice|style|other","severity":"error|warning|info","explanation"}]}`。`extractJsonObject()` 剥代码块 / 前后缀 → `JSON.parse` → zod；未知 `category` / `severity` 以 `.catch()` 回退 `other` / `warning`，不整条失败。解析失败把上次输出截断回灌、修复重试一次，仍失败报 `parse`；分段调用时每段回传进度。
-- 润色：`/chat/completions`，`stream: true`，只输出润色后全文；diff 与修改清单由前端算，不让模型给偏移或理由。整段一次调用，保留事实与格式；空结果报 `parse`。
+- 润色：`/chat/completions`，`stream: true`，只输出润色后全文；diff 与修改清单由前端算，不让模型给偏移或理由。整段一次调用，保留事实与格式；空结果报 `parse`。`PolishJobRequest.egg` 为已知彩蛋 id 时走口癖契约：系统消息直接用完整彩蛋提示词（含追加的自定义要求），用户消息只含 `【原文】`，流式与前端 diff 不变；未知 `egg` 在 `isJobRequest()` 拒绝。
 
 ## 4. 机器翻译
 

@@ -30,6 +30,14 @@ describe('normalizeSettings', () => {
     expect(settings.services['google-free'].enabled).toBe(true)
     expect(settings.services.baidu.appId).toBe('')
     expect(settings.aiProviders).toEqual([])
+    expect(settings.polishEggUnlocked).toBe(false)
+  })
+
+  it('彩蛋解锁只接受布尔值，已选彩蛋胶囊时自动视为已解锁', () => {
+    expect(normalizeSettings({ polishEggUnlocked: 'yes' }).polishEggUnlocked).toBe(false)
+    expect(normalizeSettings({ polishEggUnlocked: true }).polishEggUnlocked).toBe(true)
+    expect(normalizeSettings({ polishChips: ['formal', 'cat'] }).polishEggUnlocked).toBe(true)
+    expect(normalizeSettings({ polishChips: ['natural', 'poetic'] }).polishEggUnlocked).toBe(false)
   })
 
   it('v1 的 mtEnabled 迁移到 services', () => {

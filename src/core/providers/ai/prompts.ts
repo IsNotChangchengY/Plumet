@@ -1,5 +1,7 @@
 import type { GlossaryEntry } from '../../../storage/settings'
 import { langLabel } from '../../lang'
+import { polishEggChip } from '../../polish-eggs'
+import type { PolishEggId } from '../../polish-eggs'
 
 export type ChatMessage = {
   role: 'system' | 'user'
@@ -137,7 +139,15 @@ const POLISH_SYSTEM_PROMPT = [
 export function buildPolishMessages(input: {
   text: string
   instruction: string
+  egg?: PolishEggId
 }): ChatMessage[] {
+  const egg = polishEggChip(input.egg)
+  if (egg) {
+    return [
+      { role: 'system', content: input.instruction.trim() || egg.prompt },
+      { role: 'user', content: `【原文】\n${input.text}` },
+    ]
+  }
   const direction = input.instruction.trim() || '在不改变原意的前提下，让表达更自然、准确、流畅。'
   return [
     { role: 'system', content: POLISH_SYSTEM_PROMPT },

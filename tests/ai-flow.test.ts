@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AiProviderConfig } from '../src/storage/settings'
 import { runCheckChunk } from '../src/core/providers/ai/check'
 import { runPolish } from '../src/core/providers/ai/polish'
+import { buildPolishInstruction } from '../src/core/polish'
 import { applyIssues, locateIssues } from '../src/core/check'
 import { diffMarks, resultText } from '../src/core/marks'
 
@@ -113,5 +114,28 @@ describe('AI 润色链路（mock 服务）', () => {
     const marks = diffMarks('这个设计很好。', polished)
     expect(resultText(marks)).toBe(polished)
     expect(marks.some((mark) => mark.kind === 'ins')).toBe(true)
+  })
+
+  it('彩蛋润色把口癖提示词作为 system 发送，原文不混入方向', async () => {
+    let body: { messages?: Array<{ role: string; content: string }> } = {}
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body)) as typeof body
+      return sseResponse(['行。', '这条我认。'])
+    })
+
+    const instruction = buildPolishInstruction(['fish'], '')
+    const polished = await runPolish(
+      config,
+      { text: '今天有点累。', instruction, egg: 'fish' },
+      undefined,
+    )
+
+    expect(polished).toBe('行。这条我认。')
+    expect(body.messages?.[0]?.role).toBe('system')
+    expect(body.messages?.[0]?.content).toContain('DeepSeek 式说话 · 更稳、更重、有压')
+    expect(body.messages?.[0]?.content).toContain('“八股鱼”“大肥鱼”“鱼八股”只是社区外号')
+    expect(body.messages?.[0]?.content).toContain('只输出改写后的成稿')
+    expect(body.messages?.[0]?.content).toContain('原文：好的。\n改写：这话我记下了。')
+    expect(body.messages?.[1]).toEqual({ role: 'user', content: '【原文】\n今天有点累。' })
   })
 })
