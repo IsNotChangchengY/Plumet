@@ -86,9 +86,10 @@ describe('buildPolishMessages', () => {
 
   it('彩蛋标识存在但未传指令时回退到内置口癖提示词', () => {
     const messages = buildPolishMessages({ text: '原文', instruction: '   ', egg: 'dragon' })
-    expect(messages[0].content).toContain('GPT 式说话 · 礼貌、严谨、先叠甲')
+    expect(messages[0].content).toContain('GPT 式说话 · 礼貌、严谨、先叠甲，满级官方辞令')
     expect(messages[0].content).toContain('不要自称“本龙”“龙娘”')
-    expect(messages[0].content).toContain('原文：晚安。\n改写：晚安！愿今夜好眠；助眠建议，也可以顺带了解一下。')
+    expect(messages[0].content).toContain('原文：晚安。\n改写：晚安。值此休整之际，谨致以诚挚问候：愿今夜睡眠质量总体稳定、身心状态得到充分恢复')
+    expect(messages[0].content).toContain('原文：新年快乐。\n改写：值此新年之际，谨致以诚挚问候：愿新的一年各项事务总体顺遂、关键目标稳步达成、系统运行保持稳定。')
     expect(messages[1].content).toBe('【原文】\n原文')
   })
 })
