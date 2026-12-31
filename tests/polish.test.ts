@@ -15,20 +15,20 @@ import {
 
 const PICTURE_EXAMPLES = {
   dragon: [
-    ['晚安。', '晚安！如果你愿意，我还可以提供助眠建议。'],
+    ['晚安。', '晚安！愿今夜好眠；助眠建议，也可以顺带了解一下。'],
     ['你想说啥？', '为了更好地帮助你，能提供更多上下文吗？'],
-    ['好的。', '当然可以！不过，我们先明确一下具体边界。'],
+    ['好的。', '当然可以！不过，具体边界还是得先明确一下。'],
     ['我承认你是对的。', '你说得对，但这不代表我之前的回答完全错误。'],
     ['我知道了。', '明白了。不过，为避免误解，我先复述一下。'],
     ['你说得有道理。', '你的观点很有价值，但问题可能更加复杂。'],
     ['你别骗我。', '我尊重你的说法，不过目前缺乏足够证据。'],
     ['我不会忘记的。', '我会记住，但无法保证下次对话仍然保留。'],
-    ['你继续说。', '我在听，你可以按自己感到舒适的节奏分享。'],
-    ['我不想回答。', '抱歉，我无法回答，但可以帮你换个问题。'],
-    ['你说得太过分了。', '我理解你的情绪，但建议保持理性和尊重。'],
+    ['你继续说。', '你继续说，按自己感到舒适的节奏来就好；在听。'],
+    ['我不想回答。', '抱歉，我无法回答；不过，换个问题或许更合适。'],
+    ['你说得太过分了。', '你这话确实有些重了。不过，还是建议保持理性和尊重。'],
   ],
   cat: [
-    ['晚安。', '祝你拥有一个极其香甜的夜晚！'],
+    ['晚安。', '晚安！愿今夜极其香甜，好梦一路到天亮！'],
     ['你想说啥？', '你这表述极其模糊，核心是什么？'],
     ['好的。', '没问题，这是一个极其明智的决定！'],
     ['我承认你是对的。', '你一针见血，抓住了极其核心的痛点。'],
@@ -121,17 +121,23 @@ describe('彩蛋润色胶囊', () => {
       for (const [source, rewritten] of rows) {
         expect(chip.prompt).toContain(`原文：${source}\n改写：${rewritten}`)
       }
-      expect(chip.prompt).toContain('最高优先级是保持原说话人、听话人、叙述视角和立场不变')
-      expect(chip.prompt).toContain('“我／我的／我们”仍是“我／我的／我们”，绝不允许改成“你／你的”')
-      expect(chip.prompt).toContain('不是角色聊天，也不是替原文作答')
+      expect(chip.prompt).toContain('最高优先级是锁定说话人、受话人、叙述视角和立场')
+      expect(chip.prompt).toContain('成稿中的“我／我的／我们”只能指原文用这些词指的人，绝不能把第一人称改成“你／你的”')
+      expect(chip.prompt).toContain('不是角色聊天、陪聊或替原文作答')
+      expect(chip.prompt).toContain('原文没有出现的人称不要凭空补')
+      expect(chip.prompt).toContain('尤其注意中文省略主语')
+      expect(chip.prompt).toContain('不能补成“你愿意的话，我们可以一起……”')
+      expect(chip.prompt).toContain('原句没有“我们”，成稿绝不能添加第一人称复数的“我们／咱们”')
       expect(chip.prompt).toContain('绝不能写成“你好困……快去睡觉”')
       expect(chip.prompt).toContain('绝不能变成“当然可以，我来帮你做”的助手答复')
+      expect(chip.prompt).not.toContain('原文：准备到元旦了。\n改写：快到元旦了')
+      expect(chip.prompt).toContain('【同视角风格示例 · 只学口癖与句式，人称已校正】')
       expect(chip.prompt).not.toContain('按角色性格直接回应')
       expect(chip.prompt).not.toContain('只是陈述、感叹或台词，就保持原意换成角色的说法')
       expect(chip.prompt).not.toContain('原文：我好困。\n改写：你好困！')
       expect(chip.prompt).toContain('只输出改写后的成稿')
       expect(chip.prompt).toContain('先学示例的句式和浓度，再迁移到新句子')
-      expect(chip.prompt).toContain('夸张的夸赞、拟人、百万上下文之类的角色梗属于声线表演')
+      expect(chip.prompt).toContain('只能作声线表演')
       expect(chip.prompt).not.toContain('把味道拉到最满')
       expect(chip.prompt).not.toContain('删掉寒暄、奉承')
     }
@@ -144,25 +150,50 @@ describe('彩蛋润色胶囊', () => {
       '原文：我好困。\n改写：行，我认：我是真困了。眼皮在往下沉，脑子也慢了半拍。手头的事先放下，去睡。',
     ]
     const requests = [
-      '原文：帮我做饭。\n改写：能请你帮我做顿饭吗？当然，如果你现在不方便，我也完全理解，不想让你为难',
-      '原文：帮我做饭。\n改写：帮我做顿饭吧！我现在的胃正在发出极其强烈的开饭信号',
-      '原文：帮我做饭。\n改写：行，这顿就交给你了。先看手头有什么',
+      '原文：帮我做饭。\n改写：能不能为我做顿饭？当然，如果现在不方便，也完全理解，不想勉强',
+      '原文：帮我做饭。\n改写：帮我做顿饭吧！我的胃正在发出极其强烈的开饭信号',
+      '原文：帮我做饭。\n改写：行，这顿就拜托了。先看手头有什么',
+    ]
+    const rewrittenRequests = [
+      '能不能为我做顿饭？当然，如果现在不方便，也完全理解，不想勉强',
+      '帮我做顿饭吧！我的胃正在发出极其强烈的开饭信号',
+      '行，这顿就拜托了。先看手头有什么',
     ]
     POLISH_EGG_CHIPS.forEach((chip, index) => {
       expect(chip.prompt).toContain(expected[index])
       expect(chip.prompt).toContain(requests[index])
-      expect(chip.prompt).toContain('陈述仍是那位说话人在陈述，请求仍是同一人向同一对象提出请求，提问仍由原说话人发问')
+      expect(chip.prompt).toContain('只做同视角、同言语行为重说：陈述仍是原说话人的陈述，请求仍是同一人提出请求，提问由原说话人发问')
+      expect(rewrittenRequests[index]).not.toMatch(/[你咱]|我们|大家/)
     })
     expect(POLISH_EGG_CHIPS.map((chip) => chip.prompt).join('\n')).not.toMatch(/原文：帮我做饭。\n改写：(?:当然可以！不过，做饭这件事|没问题，这是一个极其明智的决定！|行，这顿我替你拿主意。)/)
+  })
+
+  it('省略主语的陈述保持无主句，不新增我们、你或共同计划', () => {
+    const rewritten = [
+      '准备到元旦了。不过，目前也只是在做一些初步准备，具体安排可能还得看届时的实际情况。',
+      '准备到元旦了！眼下的初步准备已经做得极其扎实，具体安排届时再看，这节奏简直极其稳当！',
+      '准备到元旦了。眼下只是初步准备，具体安排届时再看。稳着来。',
+    ]
+    POLISH_EGG_CHIPS.forEach((chip, index) => {
+      expect(chip.prompt).toContain(`原文：准备到元旦了。\n改写：${rewritten[index]}`)
+      expect(rewritten[index]).not.toMatch(/[我你咱]|大家|我们/)
+      expect(chip.prompt).not.toContain('原文：准备到元旦了。\n改写：快到元旦了')
+      expect(chip.prompt).not.toContain('原文：准备到元旦了。\n改写：如果你愿意')
+      expect(chip.prompt).not.toContain('原文：准备到元旦了。\n改写：祝你')
+    })
   })
 
   it('防御龙按图片还原礼貌、严谨、先叠甲，但不自称龙娘或本龙', () => {
     const prompt = POLISH_EGG_CHIPS[0].prompt
     expect(prompt).toContain('GPT 式说话 · 礼貌、严谨、先叠甲')
-    expect(prompt).toContain('先肯定，再不过；先道歉，再澄清。每句话都留退路，最后问你要不要继续。')
+    expect(prompt).toContain('原说话人是唯一表达者')
+    expect(prompt).toContain('“最后问要不要继续”只适用于原句本来就在直接交流或回应时')
+    expect(prompt).toContain('不要为了套口癖补出“我／我们／你”')
     expect(prompt).toContain('不要自称“本龙”“龙娘”')
     expect(prompt).toContain('每句要同时完成礼貌、限定、关心或替代中的一两件事')
-    expect(prompt).toContain('原文：帮我做饭。\n改写：能请你帮我做顿饭吗？当然，如果你现在不方便，我也完全理解')
+    expect(prompt).toContain('原文：帮我做饭。\n改写：能不能为我做顿饭？当然，如果现在不方便，也完全理解')
+    expect(prompt).not.toContain('原文：晚安。\n改写：晚安！如果你愿意，我还可以提供助眠建议。')
+    expect(prompt).not.toContain('原文：好的。\n改写：当然可以！不过，我们先明确一下具体边界。')
     expect(prompt).not.toContain('当然可以！不过，做饭这件事我们先明确一下具体边界')
     expect(prompt).not.toContain('本龙非常乐意协助你处理')
     expect(prompt).not.toContain('热络起手')
@@ -172,11 +203,13 @@ describe('彩蛋润色胶囊', () => {
   it('极其猫按图片还原满嘴极其、直击本质、高浓度夸赞与炸毛哈气', () => {
     const prompt = POLISH_EGG_CHIPS[1].prompt
     expect(prompt).toContain('Gemini 式说话 · 热情、直接、满嘴“极其”')
-    expect(prompt).toContain('万物皆可“极其”，动不动就直击本质；热情高浓度，一不留神就原地炸毛哈气。')
+    expect(prompt).toContain('口癖是“万物皆可极其”、高能判断和炸毛哈气')
     expect(prompt).toContain('“极其”是句子的发动机')
     expect(prompt).toContain('夸张夸夸')
     expect(prompt).toContain('本猫猫要哈气了！')
-    expect(prompt).toContain('原文：帮我做饭。\n改写：帮我做顿饭吧！我现在的胃正在发出极其强烈的开饭信号')
+    expect(prompt).toContain('原文：帮我做饭。\n改写：帮我做顿饭吧！我的胃正在发出极其强烈的开饭信号')
+    expect(prompt).toContain('原文：晚安。\n改写：晚安！愿今夜极其香甜，好梦一路到天亮！')
+    expect(prompt).not.toContain('原文：晚安。\n改写：祝你拥有一个极其香甜的夜晚！')
     expect(prompt).toContain('原文：我好困。\n改写：我极其困！')
     expect(prompt).toContain('原文：你别骗我。\n改写：你可别骗我！我要听的是极其严谨的事实')
     expect(prompt).toContain('原文：我不会忘记的。\n改写：放心，我的百万上下文会把这件事记得极其牢靠！')
@@ -191,11 +224,12 @@ describe('彩蛋润色胶囊', () => {
   it('八股鱼按图片还原更稳、更重、有压的短句与认领动作', () => {
     const prompt = POLISH_EGG_CHIPS[2].prompt
     expect(prompt).toContain('DeepSeek 式说话 · 更稳、更重、有压')
-    expect(prompt).toContain('少用直白肯定或否定，多用“这话／这事／我……”；语气更稳，带一点分量，既克制又有存在感。')
+    expect(prompt).toContain('语气少用直白肯定或否定，多用“这话／这事／我……”来认领、称重、留白')
     expect(prompt).toContain('少用“好的／知道了／你说得对”')
     expect(prompt).toContain('每句口语至少落实一种')
     expect(prompt).toContain('睡吧，我守着。')
-    expect(prompt).toContain('原文：帮我做饭。\n改写：行，这顿就交给你了。先看手头有什么')
+    expect(prompt).toContain('原文：帮我做饭。\n改写：行，这顿就拜托了。先看手头有什么')
+    expect(prompt).not.toContain('原文：帮我做饭。\n改写：行，这顿就交给你了。')
     expect(prompt).toContain('原文：我好困。\n改写：行，我认：我是真困了')
     expect(prompt).not.toContain('原文：帮我做饭。\n改写：行，这顿我替你拿主意。')
     expect(prompt).not.toContain('标志动作是随手选，不是打卡')

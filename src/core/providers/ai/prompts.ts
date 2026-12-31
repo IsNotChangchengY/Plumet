@@ -157,3 +157,24 @@ export function buildPolishMessages(input: {
     },
   ]
 }
+
+export function buildPolishRepairMessages(input: {
+  text: string
+  instruction: string
+  egg?: PolishEggId
+  problem: string
+}): ChatMessage[] {
+  const base = buildPolishMessages(input)
+  return [
+    { role: 'system', content: base[0]?.content ?? '' },
+    {
+      role: 'user',
+      content: [
+        '上一次尝试把彩蛋润色写偏了：改动了原文的人称或视角，因此那次输出已作废。请保持原说话人、受话人、叙述视角和言语行为，从头重写为合格的成稿。',
+        `【原文】\n${input.text}`,
+        `【必须修正】${input.problem}`,
+        '不得新增原文没有的人称，原文无主语就保持无主句；只输出新成稿，不要解释。',
+      ].join('\n\n'),
+    },
+  ]
+}

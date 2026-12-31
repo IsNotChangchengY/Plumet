@@ -138,4 +138,41 @@ describe('AI 润色链路（mock 服务）', () => {
     expect(body.messages?.[0]?.content).toContain('原文：好的。\n改写：这话我记下了。')
     expect(body.messages?.[1]).toEqual({ role: 'user', content: '【原文】\n今天有点累。' })
   })
+
+  it('彩蛋把零主语句改出人称时不向界面推送，自动要求重写并只展示合格成稿', async () => {
+    const bodies: Array<{ messages?: Array<{ role: string; content: string }> }> = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as (typeof bodies)[number])
+      if (bodies.length === 1) return sseResponse(['准备到元旦了！', '不过目前也只是在做初步准备。', '如果你愿意，我们可以先聊聊。'])
+      return sseResponse(['准备到元旦了。', '不过目前也只是在做初步准备，具体安排届时再看。'])
+    })
+    const deltas: string[] = []
+    const instruction = buildPolishInstruction(['dragon'], '')
+    const polished = await runPolish(
+      config,
+      { text: '准备到元旦了。', instruction, egg: 'dragon' },
+      (delta) => deltas.push(delta),
+    )
+
+    expect(bodies).toHaveLength(2)
+    expect(polished).toBe('准备到元旦了。不过目前也只是在做初步准备，具体安排届时再看。')
+    expect(deltas.join('')).toBe(polished)
+    expect(deltas.join('')).not.toMatch(/[你咱]|我们/)
+    const repair = bodies[1]?.messages?.[1]?.content ?? ''
+    expect(repair).toContain('上一次尝试把彩蛋润色写偏了')
+    expect(repair).not.toContain('如果你愿意，我们可以先聊聊')
+    expect(repair).toContain('新增了第一人称复数')
+    expect(repair).toContain('原文没有“你／您”这样的第二人称')
+    expect(repair).toContain('【原文】\n准备到元旦了。')
+  })
+
+  it('彩蛋自动重写后仍新增人称则报错，不把错稿当成结果', async () => {
+    vi.stubGlobal('fetch', async () => sseResponse(['你好困！你的身体已经在催你睡觉了。']))
+    const deltas: string[] = []
+    const instruction = buildPolishInstruction(['cat'], '')
+    await expect(
+      runPolish(config, { text: '我好困。', instruction, egg: 'cat' }, (delta) => deltas.push(delta)),
+    ).rejects.toThrow('彩蛋润色改写了人称')
+    expect(deltas).toEqual([])
+  })
 })
