@@ -4,7 +4,6 @@ import {
   ENCRYPTED_SETTINGS_FILE_VERSION,
   MAX_AI_PROVIDERS,
   MAX_GLOSSARY_ENTRIES,
-  MAX_POLISH_CHIPS,
   MAX_TRANSLATE_ENGINES,
   POPUP_WIDTH_MAX,
   SETTINGS_FILE_MAX_BYTES,
@@ -30,14 +29,18 @@ describe('normalizeSettings', () => {
     expect(settings.services['google-free'].enabled).toBe(true)
     expect(settings.services.baidu.appId).toBe('')
     expect(settings.aiProviders).toEqual([])
-    expect(settings.polishEggUnlocked).toBe(false)
+    expect(settings).not.toHaveProperty('polishEggUnlocked')
   })
 
-  it('彩蛋解锁只接受布尔值，已选彩蛋胶囊时自动视为已解锁', () => {
-    expect(normalizeSettings({ polishEggUnlocked: 'yes' }).polishEggUnlocked).toBe(false)
-    expect(normalizeSettings({ polishEggUnlocked: true }).polishEggUnlocked).toBe(true)
-    expect(normalizeSettings({ polishChips: ['formal', 'cat'] }).polishEggUnlocked).toBe(true)
-    expect(normalizeSettings({ polishChips: ['natural', 'poetic'] }).polishEggUnlocked).toBe(false)
+  it('旧版持久化的润色方向与彩蛋标记不再进入设置', () => {
+    const settings = normalizeSettings({
+      polishEggUnlocked: true,
+      polishChips: ['cat'],
+      polishDirection: '更活泼',
+    })
+    expect(settings).not.toHaveProperty('polishEggUnlocked')
+    expect(settings).not.toHaveProperty('polishChips')
+    expect(settings).not.toHaveProperty('polishDirection')
   })
 
   it('v1 的 mtEnabled 迁移到 services', () => {
@@ -146,7 +149,7 @@ describe('normalizeSettings', () => {
     expect(settings.aiProviders.map((provider) => provider.temperature)).toEqual([2, 0, 0.3])
   })
 
-  it('glossary 与 polishChips 只保留合法条目', () => {
+  it('glossary 只保留合法条目', () => {
     const settings = normalizeSettings({
       glossary: [
         null,
@@ -155,10 +158,8 @@ describe('normalizeSettings', () => {
         { source: 1, target: 'x' },
         { source: 'ok', target: '' },
       ],
-      polishChips: ['natural', 42, '', ' natural ', null],
     })
     expect(settings.glossary).toEqual([{ source: '羽译', target: 'Plumet' }])
-    expect(settings.polishChips).toEqual(['natural'])
   })
 
   it('枚举、数值与语言字段按白名单收敛', () => {
@@ -228,12 +229,10 @@ describe('normalizeSettings', () => {
         source: `s${index}`,
         target: `t${index}`,
       })),
-      polishChips: Array.from({ length: MAX_POLISH_CHIPS + 5 }, (_, index) => `chip-${index}`),
       translateEngines: Array.from({ length: MAX_TRANSLATE_ENGINES + 5 }, (_, index) => `mt:engine-${index}`),
     })
     expect(settings.aiProviders).toHaveLength(MAX_AI_PROVIDERS)
     expect(settings.glossary).toHaveLength(MAX_GLOSSARY_ENTRIES)
-    expect(settings.polishChips).toHaveLength(MAX_POLISH_CHIPS)
     expect(settings.translateEngines).toHaveLength(MAX_TRANSLATE_ENGINES)
   })
 })
@@ -319,7 +318,9 @@ describe('settings 文件导入导出', () => {
   })
 
   it('导出体积超过上限时拒绝，避免生成无法导入的备份', async () => {
-    const settings = normalizeSettings({ polishDirection: 'x'.repeat(SETTINGS_FILE_MAX_BYTES) })
+    const settings = normalizeSettings({
+      glossary: [{ source: '羽译', target: 'x'.repeat(SETTINGS_FILE_MAX_BYTES) }],
+    })
     await expect(exportSettingsFile(settings)).rejects.toThrow('设置文件不能超过 2 MB')
   })
 
@@ -396,13 +397,12 @@ describe('settings 文件导入导出', () => {
       settings: {
         aiProviders: [null],
         glossary: [null],
-        polishChips: [{}, 'natural'],
         translateEngines: [null, 'mt:baidu'],
       },
     })
     expect(parsed.settings.aiProviders).toEqual([])
     expect(parsed.settings.glossary).toEqual([])
-    expect(parsed.settings.polishChips).toEqual(['natural'])
+    expect(parsed.settings).not.toHaveProperty('polishChips')
     expect(parsed.settings.translateEngines).toEqual(['mt:baidu'])
   })
 

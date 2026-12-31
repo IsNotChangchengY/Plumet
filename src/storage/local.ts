@@ -2,8 +2,14 @@ import { ext } from '../core/webext'
 
 const memory = new Map<string, unknown>()
 
+const sessionMemory = new Map<string, unknown>()
+
 function storage() {
   return ext()?.storage?.local ?? null
+}
+
+function sessionStorage() {
+  return ext()?.storage?.session ?? null
 }
 
 export async function readLocal<T>(key: string, fallback: T): Promise<T> {
@@ -39,6 +45,35 @@ export async function clearLocal(): Promise<void> {
   const area = storage()
   if (!area) {
     memory.clear()
+    return
+  }
+  await area.clear()
+}
+
+export async function readSession<T>(key: string, fallback: T): Promise<T> {
+  const area = sessionStorage()
+  if (!area) {
+    return (sessionMemory.has(key) ? (sessionMemory.get(key) as T) : fallback) ?? fallback
+  }
+  const bag = await area.get(key)
+  const value = bag[key]
+  if (value === undefined || value === null) return fallback
+  return value as T
+}
+
+export async function writeSession(key: string, value: unknown): Promise<void> {
+  const area = sessionStorage()
+  if (!area) {
+    sessionMemory.set(key, value)
+    return
+  }
+  await area.set({ [key]: value })
+}
+
+export async function clearSession(): Promise<void> {
+  const area = sessionStorage()
+  if (!area) {
+    sessionMemory.clear()
     return
   }
   await area.clear()

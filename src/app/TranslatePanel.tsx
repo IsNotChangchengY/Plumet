@@ -12,6 +12,7 @@ import { resolveTargetLang } from '../core/lang'
 import { listEngines } from '../core/providers/registry'
 import { splitSegments } from '../core/text'
 import type { Settings } from '../storage/settings'
+import type { PolishSessionState } from '../storage/polish-session'
 import { requestLearning } from '../storage/learning'
 import { useJob } from './useJob'
 import type { EngineRun } from './useJob'
@@ -32,7 +33,9 @@ export type ExternalResult = {
 
 type Props = {
   settings: Settings
+  polish: PolishSessionState
   onPatch: (patch: Partial<Settings>) => void
+  onPolishPatch: (patch: Partial<PolishSessionState>) => void
   external: ExternalResult
 }
 
@@ -40,17 +43,17 @@ function seconds(ms: number): string {
   return `${Math.max(1, Math.round(ms / 100) / 10)}s`
 }
 
-export function TranslatePanel({ settings, onPatch, external }: Props) {
+export function TranslatePanel({ settings, polish, onPatch, onPolishPatch, external }: Props) {
   const job = useJob()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
   const [manual, setManual] = useState<ExternalResult>(null)
   const [submitted, setSubmitted] = useState('')
   const [runSeq, setRunSeq] = useState(0)
-  const [chips, setChips] = useState<string[]>(() => settings.polishChips)
-  const [direction, setDirection] = useState(() => settings.polishDirection)
+  const [chips, setChips] = useState<string[]>(() => polish.polishChips)
+  const [direction, setDirection] = useState(() => polish.polishDirection)
   const [eggUnlocked, setEggUnlocked] = useState(
-    () => settings.polishEggUnlocked || Boolean(selectedPolishEgg(chips)),
+    () => polish.polishEggUnlocked || Boolean(selectedPolishEgg(chips)),
   )
   const eggClickStreak = useRef({ count: 0, lastAt: 0 })
   const polishDetailsRef = useRef<HTMLDetailsElement>(null)
@@ -80,13 +83,13 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
   }, [external])
 
   const persistDirection = () => {
-    void onPatch({ polishChips: chips, polishDirection: direction })
+    void onPolishPatch({ polishChips: chips, polishDirection: direction })
   }
 
   const toggleChip = (id: string) => {
     const next = nextPolishChipIds(chips, id)
     setChips(next)
-    void onPatch({ polishChips: next, polishDirection: direction })
+    void onPolishPatch({ polishChips: next, polishDirection: direction })
   }
 
   const handlePolishSummaryClick = (event: ReactMouseEvent<HTMLElement>) => {
@@ -105,7 +108,7 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
         eggClickStreak.current = { count: 0, lastAt: 0 }
         nextOpen = true
         setEggUnlocked(true)
-        void onPatch({ polishEggUnlocked: true })
+        void onPolishPatch({ polishEggUnlocked: true })
       } else {
         eggClickStreak.current = { count, lastAt: now }
       }
@@ -164,7 +167,7 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
     setSubmitted(text.trim())
     setCopiedKey(null)
     setRunSeq((value) => value + 1)
-    void onPatch({ polishChips: chips, polishDirection: direction })
+    void onPolishPatch({ polishChips: chips, polishDirection: direction })
     job.run({
       kind: 'polish',
       text: text.trim(),

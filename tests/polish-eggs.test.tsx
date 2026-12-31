@@ -3,15 +3,16 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { TranslatePanel } from '../src/app/TranslatePanel'
 import { POLISH_EGG_CLICK_INTERVAL_MS } from '../src/core/polish-eggs'
-import { normalizeSettings, type Settings } from '../src/storage/settings'
+import { normalizeSettings } from '../src/storage/settings'
+import { normalizePolishSession, type PolishSessionState } from '../src/storage/polish-session'
 
 const globalWithAct = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 globalWithAct.IS_REACT_ACT_ENVIRONMENT = true
 
 let container: HTMLDivElement
 let root: Root
-let onPatch: (patch: Partial<Settings>) => void
-let patches: Array<Partial<Settings>>
+let onPolishPatch: (patch: Partial<PolishSessionState>) => void
+let patches: Array<Partial<PolishSessionState>>
 let now: number
 let nowSpy: { mockRestore(): void }
 
@@ -22,7 +23,7 @@ beforeEach(() => {
   document.body.append(container)
   root = createRoot(container)
   patches = []
-  onPatch = (patch) => {
+  onPolishPatch = (patch) => {
     patches.push(patch)
   }
 })
@@ -33,9 +34,17 @@ afterEach(() => {
   nowSpy.mockRestore()
 })
 
-function renderPanel(settings = normalizeSettings({})): void {
+function renderPanel(settings = normalizeSettings({}), polish: Partial<PolishSessionState> = {}): void {
   act(() => {
-    root.render(<TranslatePanel settings={settings} onPatch={onPatch} external={null} />)
+    root.render(
+      <TranslatePanel
+        settings={settings}
+        polish={normalizePolishSession(polish)}
+        onPatch={() => undefined}
+        onPolishPatch={onPolishPatch}
+        external={null}
+      />,
+    )
   })
 }
 
@@ -135,7 +144,7 @@ describe('润色方向十连击彩蛋', () => {
   })
 
   it('已解锁的设置重开后直接显示彩蛋，折叠条恢复普通开关', () => {
-    renderPanel(normalizeSettings({ polishEggUnlocked: true }))
+    renderPanel(normalizeSettings({}), { polishEggUnlocked: true })
     expect(eggButtons().map((button) => button.textContent)).toEqual(['防御龙', '极其猫', '八股鱼'])
     expect(details().open).toBe(false)
 
@@ -147,7 +156,7 @@ describe('润色方向十连击彩蛋', () => {
   })
 
   it('导入时已选中彩蛋胶囊也会自动展示，仍可正常收起', () => {
-    renderPanel(normalizeSettings({ polishChips: ['cat'] }))
+    renderPanel(normalizeSettings({}), { polishChips: ['cat'] })
     expect(eggButtons()).toHaveLength(3)
     expect(chipButton('极其猫').classList.contains('active')).toBe(true)
     expect(chipButton('极其猫').getAttribute('aria-pressed')).toBe('true')
@@ -155,7 +164,7 @@ describe('润色方向十连击彩蛋', () => {
   })
 
   it('彩蛋彼此互斥且会清掉普通方向，改选普通方向又清掉彩蛋', () => {
-    renderPanel(normalizeSettings({ polishEggUnlocked: true }))
+    renderPanel(normalizeSettings({}), { polishEggUnlocked: true })
 
     clickChip('更自然')
     expect(lastChipsPatch()).toEqual(['natural'])

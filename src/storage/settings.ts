@@ -2,7 +2,6 @@ import { newId, readLocal, writeLocal } from './local'
 import { LANGUAGES, SMART_TARGET_LANG, TARGET_LANGUAGES } from '../core/lang'
 import type { ShortcutSettings } from '../core/shortcuts'
 import { defaultShortcuts, normalizeShortcuts } from '../core/shortcuts'
-import { isPolishEggId } from '../core/polish-eggs'
 
 export type ReasoningEffort = '' | 'low' | 'medium' | 'high'
 
@@ -76,9 +75,6 @@ export type Settings = {
   historyEnabled: boolean
   historyLimit: number
   glossary: GlossaryEntry[]
-  polishChips: string[]
-  polishDirection: string
-  polishEggUnlocked: boolean
   shortcuts: ShortcutSettings
 }
 
@@ -103,7 +99,6 @@ export const POPUP_HEIGHT_MAX = 600
 
 export const MAX_AI_PROVIDERS = 50
 export const MAX_GLOSSARY_ENTRIES = 500
-export const MAX_POLISH_CHIPS = 50
 export const MAX_TRANSLATE_ENGINES = 50
 
 const SETTINGS_KDF_NAME = 'PBKDF2-SHA-256'
@@ -142,9 +137,6 @@ const SETTINGS_SHAPE_KEYS = [
   'historyEnabled',
   'historyLimit',
   'glossary',
-  'polishChips',
-  'polishDirection',
-  'polishEggUnlocked',
   'shortcuts',
   'mtEnabled',
   'translateEngine',
@@ -222,9 +214,6 @@ export const DEFAULT_SETTINGS: Settings = {
   historyEnabled: true,
   historyLimit: 200,
   glossary: [],
-  polishChips: [],
-  polishDirection: '',
-  polishEggUnlocked: false,
   shortcuts: defaultShortcuts(),
 }
 
@@ -377,20 +366,6 @@ function normalizeGlossary(raw: unknown): GlossaryEntry[] {
   return entries
 }
 
-function normalizePolishChips(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  const chips: string[] = []
-  const seen = new Set<string>()
-  for (const item of raw) {
-    const id = asString(item).trim()
-    if (!id || seen.has(id)) continue
-    seen.add(id)
-    chips.push(id)
-    if (chips.length >= MAX_POLISH_CHIPS) break
-  }
-  return chips
-}
-
 export function normalizeSettings(raw: unknown): Settings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
@@ -406,8 +381,13 @@ export function normalizeSettings(raw: unknown): Settings {
     stored.services && typeof stored.services === 'object'
       ? (stored.services as Record<string, unknown>)
       : {}
-  const polishChips = normalizePolishChips(stored.polishChips)
-  const next: Settings & { mtEnabled?: unknown; translateEngine?: unknown } = {
+  const next: Settings & {
+    mtEnabled?: unknown
+    translateEngine?: unknown
+    polishChips?: unknown
+    polishDirection?: unknown
+    polishEggUnlocked?: unknown
+  } = {
     ...DEFAULT_SETTINGS,
     ...(stored as Partial<Settings>),
     version: 2,
@@ -448,16 +428,15 @@ export function normalizeSettings(raw: unknown): Settings {
     dictionary: normalizeDictionary(stored.dictionary),
     aiProviders: normalizeAiProviders(stored.aiProviders),
     glossary: normalizeGlossary(stored.glossary),
-    polishChips,
-    polishDirection: asString(stored.polishDirection),
-    polishEggUnlocked:
-      asBoolean(stored.polishEggUnlocked, DEFAULT_SETTINGS.polishEggUnlocked) || polishChips.some(isPolishEggId),
     shortcuts: normalizeShortcuts(stored.shortcuts),
     checkEngine: asString(stored.checkEngine),
     polishEngine: asString(stored.polishEngine),
   }
   delete next.mtEnabled
   delete next.translateEngine
+  delete next.polishChips
+  delete next.polishDirection
+  delete next.polishEggUnlocked
   return next
 }
 
