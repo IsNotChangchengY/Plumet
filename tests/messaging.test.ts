@@ -41,6 +41,17 @@ describe('isJobRequest', () => {
     expect(isJobRequest({ kind: 'polish', requestId: 'r', text: 'x' })).toBe(false)
   })
 
+  it('润色请求只接受已知彩蛋标识或缺省', () => {
+    const base = { kind: 'polish', requestId: 'r', text: 'x', instruction: 'y' }
+    expect(isJobRequest(base)).toBe(true)
+    expect(isJobRequest({ ...base, egg: 'dragon' })).toBe(true)
+    expect(isJobRequest({ ...base, egg: 'cat' })).toBe(true)
+    expect(isJobRequest({ ...base, egg: 'fish' })).toBe(true)
+    expect(isJobRequest({ ...base, egg: 'unknown' })).toBe(false)
+    expect(isJobRequest({ ...base, egg: null })).toBe(false)
+    expect(isJobRequest({ ...base, egg: 1 })).toBe(false)
+  })
+
   it('校验测试请求的目标与配置', () => {
     expect(isJobRequest({ kind: 'test', requestId: 'r', target: 'ai', config: {} })).toBe(true)
     expect(isJobRequest({ kind: 'test', requestId: 'r', target: 'mt', serviceId: 'baidu', config: {} })).toBe(true)

@@ -13,6 +13,7 @@ import type {
   TranslateJobRequest,
 } from '../core/messaging'
 import { isJobEvent, YUYI_PORT } from '../core/messaging'
+import type { PolishEggId } from '../core/polish-eggs'
 import { ext } from '../core/webext'
 
 export type JobKind = 'translate' | 'check' | 'polish' | 'dict'
@@ -66,7 +67,7 @@ export type RunInput =
       engines?: { id: string; label: string }[]
     }
   | { kind: 'check'; text: string }
-  | { kind: 'polish'; text: string; instruction: string }
+  | { kind: 'polish'; text: string; instruction: string; egg?: PolishEggId }
 
 function newRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
@@ -298,6 +299,7 @@ export function useJob(): {
             requestId,
             text: input.text,
             instruction: input.instruction,
+            egg: input.egg,
           }
           port.postMessage(payload satisfies JobRequest)
         }

@@ -1,3 +1,6 @@
+import { POLISH_EGG_CHIPS, polishEggChip } from './polish-eggs'
+import type { PolishEggChip } from './polish-eggs'
+
 export type PolishChip = {
   id: string
   label: string
@@ -16,10 +19,26 @@ export const POLISH_CHIPS: PolishChip[] = [
 ]
 
 export function chipLabel(id: string): string {
-  return POLISH_CHIPS.find((chip) => chip.id === id)?.label ?? id
+  return POLISH_CHIPS.find((chip) => chip.id === id)?.label ?? polishEggChip(id)?.label ?? id
+}
+
+export function selectedPolishEgg(chipIds: string[]): PolishEggChip | undefined {
+  return POLISH_EGG_CHIPS.find((chip) => chipIds.includes(chip.id))
+}
+
+export function nextPolishChipIds(chipIds: string[], id: string): string[] {
+  if (chipIds.includes(id)) return chipIds.filter((item) => item !== id)
+  if (polishEggChip(id)) return [id]
+  return [...chipIds.filter((item) => !polishEggChip(item)), id]
 }
 
 export function buildPolishInstruction(chipIds: string[], custom: string): string {
+  const egg = selectedPolishEgg(chipIds)
+  if (egg) {
+    const parts = [egg.prompt]
+    if (custom.trim()) parts.push(`【额外要求】\n在保持上述口癖的前提下：${custom.trim()}`)
+    return parts.join('\n\n')
+  }
   const prompts = chipIds
     .map((id) => POLISH_CHIPS.find((chip) => chip.id === id)?.prompt)
     .filter((prompt): prompt is string => Boolean(prompt))

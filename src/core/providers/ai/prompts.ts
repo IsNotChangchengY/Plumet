@@ -1,5 +1,7 @@
 import type { GlossaryEntry } from '../../../storage/settings'
 import { langLabel } from '../../lang'
+import { polishEggChip } from '../../polish-eggs'
+import type { PolishEggId } from '../../polish-eggs'
 
 export type ChatMessage = {
   role: 'system' | 'user'
@@ -137,13 +139,42 @@ const POLISH_SYSTEM_PROMPT = [
 export function buildPolishMessages(input: {
   text: string
   instruction: string
+  egg?: PolishEggId
 }): ChatMessage[] {
+  const egg = polishEggChip(input.egg)
+  if (egg) {
+    return [
+      { role: 'system', content: input.instruction.trim() || egg.prompt },
+      { role: 'user', content: `【原文】\n${input.text}` },
+    ]
+  }
   const direction = input.instruction.trim() || '在不改变原意的前提下，让表达更自然、准确、流畅。'
   return [
     { role: 'system', content: POLISH_SYSTEM_PROMPT },
     {
       role: 'user',
       content: `【润色方向】\n${direction}\n\n【原文】\n${input.text}`,
+    },
+  ]
+}
+
+export function buildPolishRepairMessages(input: {
+  text: string
+  instruction: string
+  egg?: PolishEggId
+  problem: string
+}): ChatMessage[] {
+  const base = buildPolishMessages(input)
+  return [
+    { role: 'system', content: base[0]?.content ?? '' },
+    {
+      role: 'user',
+      content: [
+        '上一次尝试把彩蛋润色写偏了：改动了原文的人称或视角，因此那次输出已作废。请保持原说话人、受话人、叙述视角和言语行为，从头重写为合格的成稿。',
+        `【原文】\n${input.text}`,
+        `【必须修正】${input.problem}`,
+        '不得新增原文没有的人称，原文无主语就保持无主句；只输出新成稿，不要解释。',
+      ].join('\n\n'),
     },
   ]
 }

@@ -7,6 +7,8 @@ import { PageButton } from '../app/PageButton'
 import type { HistoryEntry } from '../storage/history'
 import type { Settings } from '../storage/settings'
 import { loadSettings, patchSettings } from '../storage/settings'
+import type { PolishSessionState } from '../storage/polish-session'
+import { loadPolishSession, patchPolishSession } from '../storage/polish-session'
 import { applyTheme } from '../ui/apply-theme'
 import { applyPopupSize } from '../ui/popup-size'
 import { openLearning, openOptions } from '../ui/nav'
@@ -15,12 +17,14 @@ type Tab = 'translate' | 'history'
 
 export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [polish, setPolish] = useState<PolishSessionState | null>(null)
   const [tab, setTab] = useState<Tab>('translate')
   const [external, setExternal] = useState<ExternalResult>(null)
   const [historyRefresh, setHistoryRefresh] = useState(0)
 
   useEffect(() => {
     void loadSettings().then(setSettings)
+    void loadPolishSession().then(setPolish)
   }, [])
 
   useEffect(() => {
@@ -32,6 +36,11 @@ export default function App() {
   const patch = useCallback(async (partial: Partial<Settings>) => {
     const next = await patchSettings(partial)
     setSettings(next)
+  }, [])
+
+  const patchPolish = useCallback(async (partial: Partial<PolishSessionState>) => {
+    const next = await patchPolishSession(partial)
+    setPolish(next)
   }, [])
 
   const pickHistory = useCallback((entry: HistoryEntry) => {
@@ -50,7 +59,7 @@ export default function App() {
     if (next === 'history') setHistoryRefresh((value) => value + 1)
   }
 
-  if (!settings) {
+  if (!settings || !polish) {
     return (
       <div className="popup">
         <div className="empty">正在加载设置…</div>
@@ -99,7 +108,7 @@ export default function App() {
 
       <div className="popup-body">
         {tab === 'translate' ? (
-          <TranslatePanel settings={settings} onPatch={patch} external={external} />
+          <TranslatePanel settings={settings} polish={polish} onPatch={patch} onPolishPatch={patchPolish} external={external} />
         ) : (
           <div className="popup-scroll">
             <HistoryList refreshKey={historyRefresh} onPick={pickHistory} />

@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { POLISH_CHIPS, buildPolishInstruction } from '../core/polish'
+import type { MouseEvent as ReactMouseEvent } from 'react'
+import { POLISH_CHIPS, buildPolishInstruction, nextPolishChipIds, selectedPolishEgg } from '../core/polish'
+import {
+  POLISH_EGG_CHIPS,
+  POLISH_EGG_CLICK_INTERVAL_MS,
+  POLISH_EGG_CLICK_LIMIT,
+} from '../core/polish-eggs'
 import { entryText } from '../core/dictionary/format'
 import { dictionaryQueryFor } from '../core/dictionary/query'
 import { resolveTargetLang } from '../core/lang'
 import { listEngines } from '../core/providers/registry'
 import { splitSegments } from '../core/text'
 import type { Settings } from '../storage/settings'
+import type { PolishSessionState } from '../storage/polish-session'
 import { requestLearning } from '../storage/learning'
 import { useJob } from './useJob'
 import type { EngineRun } from './useJob'
@@ -26,7 +33,9 @@ export type ExternalResult = {
 
 type Props = {
   settings: Settings
+  polish: PolishSessionState
   onPatch: (patch: Partial<Settings>) => void
+  onPolishPatch: (patch: Partial<PolishSessionState>) => void
   external: ExternalResult
 }
 
@@ -34,15 +43,21 @@ function seconds(ms: number): string {
   return `${Math.max(1, Math.round(ms / 100) / 10)}s`
 }
 
-export function TranslatePanel({ settings, onPatch, external }: Props) {
+export function TranslatePanel({ settings, polish, onPatch, onPolishPatch, external }: Props) {
   const job = useJob()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [text, setText] = useState('')
   const [manual, setManual] = useState<ExternalResult>(null)
   const [submitted, setSubmitted] = useState('')
   const [runSeq, setRunSeq] = useState(0)
-  const [chips, setChips] = useState<string[]>(() => settings.polishChips)
-  const [direction, setDirection] = useState(() => settings.polishDirection)
+  const [chips, setChips] = useState<string[]>(() => polish.polishChips)
+  const [direction, setDirection] = useState(() => polish.polishDirection)
+  const [eggUnlocked, setEggUnlocked] = useState(
+    () => polish.polishEggUnlocked || Boolean(selectedPolishEgg(chips)),
+  )
+  const eggClickStreak = useRef({ count: 0, lastAt: 0 })
+  const polishDetailsRef = useRef<HTMLDetailsElement>(null)
+  const polishOpenRef = useRef(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'existing' | 'failed'>('idle')
   const saveVersion = useRef(0)
   const [languages, setLanguages] = useState({ sourceLang: settings.sourceLang, targetLang: settings.targetLang })
@@ -68,13 +83,38 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
   }, [external])
 
   const persistDirection = () => {
-    void onPatch({ polishChips: chips, polishDirection: direction })
+    void onPolishPatch({ polishChips: chips, polishDirection: direction })
   }
 
   const toggleChip = (id: string) => {
-    const next = chips.includes(id) ? chips.filter((item) => item !== id) : [...chips, id]
+    const next = nextPolishChipIds(chips, id)
     setChips(next)
-    void onPatch({ polishChips: next, polishDirection: direction })
+    void onPolishPatch({ polishChips: next, polishDirection: direction })
+  }
+
+  const handlePolishSummaryClick = (event: ReactMouseEvent<HTMLElement>) => {
+    const details = polishDetailsRef.current
+    if (!details) return
+    const openBefore = polishOpenRef.current
+    if (details.open === openBefore) event.preventDefault()
+    let nextOpen = !openBefore
+    if (!eggUnlocked) {
+      const now = Date.now()
+      const streak = eggClickStreak.current
+      const elapsed = now - streak.lastAt
+      const withinWindow = streak.count > 0 && elapsed >= 0 && elapsed <= POLISH_EGG_CLICK_INTERVAL_MS
+      const count = withinWindow ? streak.count + 1 : 1
+      if (count >= POLISH_EGG_CLICK_LIMIT) {
+        eggClickStreak.current = { count: 0, lastAt: 0 }
+        nextOpen = true
+        setEggUnlocked(true)
+        void onPolishPatch({ polishEggUnlocked: true })
+      } else {
+        eggClickStreak.current = { count, lastAt: now }
+      }
+    }
+    polishOpenRef.current = nextOpen
+    details.open = nextOpen
   }
 
   const engineRuns = (): { id: string; label: string }[] =>
@@ -127,8 +167,13 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
     setSubmitted(text.trim())
     setCopiedKey(null)
     setRunSeq((value) => value + 1)
-    void onPatch({ polishChips: chips, polishDirection: direction })
-    job.run({ kind: 'polish', text: text.trim(), instruction: buildPolishInstruction(chips, direction) })
+    void onPolishPatch({ polishChips: chips, polishDirection: direction })
+    job.run({
+      kind: 'polish',
+      text: text.trim(),
+      instruction: buildPolishInstruction(chips, direction),
+      egg: selectedPolishEgg(chips)?.id,
+    })
   }
 
   const copyText = (value: string, key: string) => {
@@ -270,8 +315,10 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
           />
         </div>
 
-        <details className="polish-config">
-          <summary>润色方向{chips.length > 0 ? `（已选 ${chips.length}）` : ''}</summary>
+        <details className="polish-config" ref={polishDetailsRef}>
+          <summary onClick={handlePolishSummaryClick}>
+            润色方向{chips.length > 0 ? `（已选 ${chips.length}）` : ''}
+          </summary>
           <div className="stack" style={{ gap: 6, marginTop: 8 }}>
             <div className="chips">
               {POLISH_CHIPS.map((chip) => (
@@ -279,11 +326,26 @@ export function TranslatePanel({ settings, onPatch, external }: Props) {
                   key={chip.id}
                   type="button"
                   className={`chip${chips.includes(chip.id) ? ' active' : ''}`}
+                  aria-pressed={chips.includes(chip.id)}
                   onClick={() => toggleChip(chip.id)}
                 >
                   {chip.label}
                 </button>
               ))}
+              {eggUnlocked
+                ? POLISH_EGG_CHIPS.map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      className={`chip egg${chips.includes(chip.id) ? ' active' : ''}`}
+                      data-egg={chip.id}
+                      aria-pressed={chips.includes(chip.id)}
+                      onClick={() => toggleChip(chip.id)}
+                    >
+                      {chip.label}
+                    </button>
+                  ))
+                : null}
             </div>
             <input
               className="input"

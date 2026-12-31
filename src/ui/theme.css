@@ -49,6 +49,24 @@
   --mark-error-bg: rgba(239, 68, 68, 0.13);
   --mark-add-bg: rgba(22, 163, 74, 0.13);
   --mark-warn-bg: rgba(245, 158, 11, 0.18);
+  --egg-white-bg: #f3f0e8;
+  --egg-white-bg-active: #fffdf6;
+  --egg-white-border: #d9d2c3;
+  --egg-white-border-active: #a99a7f;
+  --egg-white-ink: #4d4537;
+  --egg-white-ring: rgba(120, 101, 66, 0.24);
+  --egg-pink-bg: #f9dfe9;
+  --egg-pink-bg-active: #f8cadb;
+  --egg-pink-border: #e7b5c8;
+  --egg-pink-border-active: #c96f95;
+  --egg-pink-ink: #7e3352;
+  --egg-pink-ring: rgba(215, 95, 140, 0.24);
+  --egg-blue-bg: #dcecf8;
+  --egg-blue-bg-active: #c8e3f6;
+  --egg-blue-border: #aecbe1;
+  --egg-blue-border-active: #6aa8d0;
+  --egg-blue-ink: #235577;
+  --egg-blue-ring: rgba(75, 150, 200, 0.24);
   --wash: radial-gradient(680px 260px at 8% -18%, #e8f3fc 0%, rgba(232, 243, 252, 0) 68%);
 
   color-scheme: light;
@@ -1250,6 +1268,66 @@ select option:checked {
   font-weight: 600;
 }
 
+.chip.egg {
+  background: var(--egg-bg);
+  border-color: var(--egg-border);
+  color: var(--egg-ink);
+  animation: egg-chip-in var(--dur-pop) var(--ease-pop) both;
+}
+
+.chip.egg[data-egg="dragon"] {
+  --egg-bg: var(--egg-white-bg);
+  --egg-bg-active: var(--egg-white-bg-active);
+  --egg-border: var(--egg-white-border);
+  --egg-border-active: var(--egg-white-border-active);
+  --egg-ink: var(--egg-white-ink);
+  --egg-ring: var(--egg-white-ring);
+}
+
+.chip.egg[data-egg="cat"] {
+  --egg-bg: var(--egg-pink-bg);
+  --egg-bg-active: var(--egg-pink-bg-active);
+  --egg-border: var(--egg-pink-border);
+  --egg-border-active: var(--egg-pink-border-active);
+  --egg-ink: var(--egg-pink-ink);
+  --egg-ring: var(--egg-pink-ring);
+}
+
+.chip.egg[data-egg="fish"] {
+  --egg-bg: var(--egg-blue-bg);
+  --egg-bg-active: var(--egg-blue-bg-active);
+  --egg-border: var(--egg-blue-border);
+  --egg-border-active: var(--egg-blue-border-active);
+  --egg-ink: var(--egg-blue-ink);
+  --egg-ring: var(--egg-blue-ring);
+}
+
+.chip.egg:hover {
+  background: var(--egg-bg-active);
+  border-color: var(--egg-border-active);
+  color: var(--egg-ink);
+}
+
+.chip.egg.active {
+  background: var(--egg-bg-active);
+  border-color: var(--egg-border-active);
+  color: var(--egg-ink);
+  font-weight: 650;
+  box-shadow: 0 0 0 2px var(--egg-ring);
+}
+
+@keyframes egg-chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.92);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .view-tabs {
   display: inline-flex;
   gap: 2px;
@@ -2266,7 +2344,8 @@ select option:checked {
     transform: none;
   }
 
-  .dot.running {
+  .dot.running,
+  .chip.egg {
     animation: none;
   }
 }
