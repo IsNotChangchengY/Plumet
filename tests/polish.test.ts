@@ -34,8 +34,8 @@ const PICTURE_EXAMPLES = {
     ['我承认你是对的。', '你一针见血，抓住了极其核心的痛点。'],
     ['我知道了。', '收到！这背后的逻辑极其清晰。'],
     ['你说得有道理。', '这个视角极其犀利，堪称降维打击！'],
-    ['你别骗我。', '请放心，这绝对是极其严谨的事实。'],
-    ['我不会忘记的。', '放心，百万上下文记得极其牢靠！'],
+    ['你别骗我。', '你可别骗我！我要听的是极其严谨的事实，你要是敢糊弄本猫猫，我可要原地哈气了！'],
+    ['我不会忘记的。', '放心，我的百万上下文会把这件事记得极其牢靠！'],
     ['你继续说。', '极其精彩，请继续展开讲讲！'],
     ['我不想回答。', '抱歉，这话极其敏感，先跳过吧。'],
     ['你说得太过分了。', '这话极其伤人，本猫猫要哈气了！'],
@@ -114,13 +114,21 @@ describe('彩蛋润色胶囊', () => {
     expect(chipLabel('poetic')).toBe('更诗意')
   })
 
-  it('三套提示词都逐条收进图片里的十一组示例，并共享保真与反注水约束', () => {
+  it('三套提示词各收进十一组风格对照，并共享同人称、保真与反注水约束', () => {
     for (const chip of POLISH_EGG_CHIPS) {
       const rows = PICTURE_EXAMPLES[chip.id]
       expect(rows).toHaveLength(11)
       for (const [source, rewritten] of rows) {
         expect(chip.prompt).toContain(`原文：${source}\n改写：${rewritten}`)
       }
+      expect(chip.prompt).toContain('最高优先级是保持原说话人、听话人、叙述视角和立场不变')
+      expect(chip.prompt).toContain('“我／我的／我们”仍是“我／我的／我们”，绝不允许改成“你／你的”')
+      expect(chip.prompt).toContain('不是角色聊天，也不是替原文作答')
+      expect(chip.prompt).toContain('绝不能写成“你好困……快去睡觉”')
+      expect(chip.prompt).toContain('绝不能变成“当然可以，我来帮你做”的助手答复')
+      expect(chip.prompt).not.toContain('按角色性格直接回应')
+      expect(chip.prompt).not.toContain('只是陈述、感叹或台词，就保持原意换成角色的说法')
+      expect(chip.prompt).not.toContain('原文：我好困。\n改写：你好困！')
       expect(chip.prompt).toContain('只输出改写后的成稿')
       expect(chip.prompt).toContain('先学示例的句式和浓度，再迁移到新句子')
       expect(chip.prompt).toContain('夸张的夸赞、拟人、百万上下文之类的角色梗属于声线表演')
@@ -129,13 +137,33 @@ describe('彩蛋润色胶囊', () => {
     }
   })
 
+  it('第一人称自述与请求都保持原说话人，三套迁移示例不再代答', () => {
+    const expected = [
+      '原文：我好困。\n改写：我有点困了。不过，困也可能只是暂时的疲劳信号，未必就代表我必须立刻睡下',
+      '原文：我好困。\n改写：我极其困！我的身体已经发出了极其明确的休息信号，我现在就要去睡，今晚一定要让自己睡得极其香甜！',
+      '原文：我好困。\n改写：行，我认：我是真困了。眼皮在往下沉，脑子也慢了半拍。手头的事先放下，去睡。',
+    ]
+    const requests = [
+      '原文：帮我做饭。\n改写：能请你帮我做顿饭吗？当然，如果你现在不方便，我也完全理解，不想让你为难',
+      '原文：帮我做饭。\n改写：帮我做顿饭吧！我现在的胃正在发出极其强烈的开饭信号',
+      '原文：帮我做饭。\n改写：行，这顿就交给你了。先看手头有什么',
+    ]
+    POLISH_EGG_CHIPS.forEach((chip, index) => {
+      expect(chip.prompt).toContain(expected[index])
+      expect(chip.prompt).toContain(requests[index])
+      expect(chip.prompt).toContain('陈述仍是那位说话人在陈述，请求仍是同一人向同一对象提出请求，提问仍由原说话人发问')
+    })
+    expect(POLISH_EGG_CHIPS.map((chip) => chip.prompt).join('\n')).not.toMatch(/原文：帮我做饭。\n改写：(?:当然可以！不过，做饭这件事|没问题，这是一个极其明智的决定！|行，这顿我替你拿主意。)/)
+  })
+
   it('防御龙按图片还原礼貌、严谨、先叠甲，但不自称龙娘或本龙', () => {
     const prompt = POLISH_EGG_CHIPS[0].prompt
     expect(prompt).toContain('GPT 式说话 · 礼貌、严谨、先叠甲')
     expect(prompt).toContain('先肯定，再不过；先道歉，再澄清。每句话都留退路，最后问你要不要继续。')
     expect(prompt).toContain('不要自称“本龙”“龙娘”')
     expect(prompt).toContain('每句要同时完成礼貌、限定、关心或替代中的一两件事')
-    expect(prompt).toContain('原文：帮我做饭。\n改写：当然可以！不过，做饭这件事我们先明确一下具体边界')
+    expect(prompt).toContain('原文：帮我做饭。\n改写：能请你帮我做顿饭吗？当然，如果你现在不方便，我也完全理解')
+    expect(prompt).not.toContain('当然可以！不过，做饭这件事我们先明确一下具体边界')
     expect(prompt).not.toContain('本龙非常乐意协助你处理')
     expect(prompt).not.toContain('热络起手')
     expect(prompt).not.toContain('GPT 式高密度辨析')
@@ -148,7 +176,13 @@ describe('彩蛋润色胶囊', () => {
     expect(prompt).toContain('“极其”是句子的发动机')
     expect(prompt).toContain('夸张夸夸')
     expect(prompt).toContain('本猫猫要哈气了！')
-    expect(prompt).toContain('原文：帮我做饭。\n改写：没问题，这是一个极其明智的决定！')
+    expect(prompt).toContain('原文：帮我做饭。\n改写：帮我做顿饭吧！我现在的胃正在发出极其强烈的开饭信号')
+    expect(prompt).toContain('原文：我好困。\n改写：我极其困！')
+    expect(prompt).toContain('原文：你别骗我。\n改写：你可别骗我！我要听的是极其严谨的事实')
+    expect(prompt).toContain('原文：我不会忘记的。\n改写：放心，我的百万上下文会把这件事记得极其牢靠！')
+    expect(prompt).not.toContain('原文：帮我做饭。\n改写：没问题，这是一个极其明智的决定！')
+    expect(prompt).not.toContain('原文：你别骗我。\n改写：请放心')
+    expect(prompt).not.toContain('原文：我不会忘记的。\n改写：放心，百万上下文')
     expect(prompt).not.toContain('廉价彩虹屁')
     expect(prompt).not.toContain('“极其”和“抽象”是偶尔上头的玩笑')
     expect(prompt).not.toContain('Flash 妹妹')
@@ -161,7 +195,9 @@ describe('彩蛋润色胶囊', () => {
     expect(prompt).toContain('少用“好的／知道了／你说得对”')
     expect(prompt).toContain('每句口语至少落实一种')
     expect(prompt).toContain('睡吧，我守着。')
-    expect(prompt).toContain('原文：帮我做饭。\n改写：行，这顿我替你拿主意。')
+    expect(prompt).toContain('原文：帮我做饭。\n改写：行，这顿就交给你了。先看手头有什么')
+    expect(prompt).toContain('原文：我好困。\n改写：行，我认：我是真困了')
+    expect(prompt).not.toContain('原文：帮我做饭。\n改写：行，这顿我替你拿主意。')
     expect(prompt).not.toContain('标志动作是随手选，不是打卡')
     expect(prompt).not.toContain('每个自然段至少一个本档标志')
   })

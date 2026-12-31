@@ -72,6 +72,8 @@ describe('buildPolishMessages', () => {
     expect(messages).toHaveLength(2)
     expect(messages[0].role).toBe('system')
     expect(messages[0].content).toContain('DeepSeek 式说话 · 更稳、更重、有压')
+    expect(messages[0].content).toContain('最高优先级是保持原说话人、听话人、叙述视角和立场不变')
+    expect(messages[0].content).toContain('原文：我好困。\n改写：行，我认：我是真困了')
     expect(messages[0].content).toContain('只输出改写后的成稿')
     expect(messages[0].content).toContain('先学示例的句式和浓度，再迁移到新句子')
     expect(messages[0].content).toContain('原文：好的。\n改写：这话我记下了。')
